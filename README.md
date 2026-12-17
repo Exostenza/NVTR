@@ -1,10 +1,14 @@
-================================================================================
+
 NVIDIA APP & DRIVER TELEMETRY REDUCER (v2) - USER GUIDE & FEATURES
-================================================================================
+
 Developer: Exostenza
+
 Technical information supplied by: m_h_w
+
 Official discussion: https://forums.guru3d.com/threads/nvidia-telemetry-logging-reducer.462827/
+
 Source info: https://old.reddit.com/r/nvidia/comments/1ya4riv/game_ready_studio_driver_62147_faqdiscussion/19u49wxxko6w2/
+
 License: MIT (Provided "as is" without warranty. Use at your own risk.)
 
 --------------------------------------------------------------------------------
@@ -136,4 +140,3 @@ logging and telemetry without requiring manual file or registry edits.
   NVIDIA services or rebooting can help release locks.
 - To report a bug, go to Activity Log -> "Copy Full Log" and paste it in the
   Guru3D thread.
-================================================================================
