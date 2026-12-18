@@ -1,8 +1,8 @@
-// Developer: Exostenza | Technical information supplied by: m_h_w
+// Developer: Exostenza | Technical information supplied by: m_w_h
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Diagnostics;
-using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
@@ -14,6 +14,7 @@ using System.Windows.Documents;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Navigation;
+using System.Windows.Threading;
 using Microsoft.Win32;
 
 namespace NvidiaTelemetryReducer
@@ -21,14 +22,16 @@ namespace NvidiaTelemetryReducer
     public partial class MainWindow : Window
     {
         private readonly TelemetryEngine _engine = new();
-        private readonly StringBuilder _viewLogBuffer = new();
+        private readonly StringBuilder _logBuffer = new();
         private readonly Dictionary<string, CheckBox> _taskToggles;
         private readonly Dictionary<string, Border> _taskCards;
+        private readonly DispatcherTimer _prePathSaveTimer;
 
         private TargetScope _scope = TargetScope.AfterInstallOnly;
         private PluginCleanupMode _pluginMode = PluginCleanupMode.DisableLoadOnly;
         private bool _isBusy;
-        private bool _isClosing;
+        private bool _suppressSettingsSave = true;
+        private bool _settingsDirty;
         private readonly bool _initialized;
 
         [DllImport("dwmapi.dll")]
@@ -68,30 +71,59 @@ namespace NvidiaTelemetryReducer
                 ["10"] = Task10Card
             };
 
-            _initialized = true;
+            _prePathSaveTimer = new DispatcherTimer
+            {
+                Interval = TimeSpan.FromMilliseconds(350)
+            };
+            _prePathSaveTimer.Tick += (_, _) =>
+            {
+                _prePathSaveTimer.Stop();
+                SaveSettings();
+            };
 
-            ConfigureAdminBadge();
-            DataRootPathDetailText.Text = _engine.DataRoot;
-            BackupPathDetailText.Text = _engine.SessionBackup;
-            LogFilePathText.Text = $"Log File: {_engine.LogFilePath}";
-            LogFilePathText.ToolTip = _engine.LogFilePath;
-            FooterBackupText.Text = $"Data: {_engine.DataRoot}";
+            // Load persisted settings before wiring up change handlers
+            var saved = TelemetryEngine.LoadSettings(out bool existedOnDisk, out string? loadWarning);
+            _engine.ApplyTaskStates(saved.TaskEnabledStates);
+            _scope = saved.Scope;
+            _pluginMode = saved.PluginMode;
+            PreInstallPathBox.Text = saved.PreInstallPath;
 
             if (!string.IsNullOrWhiteSpace(initialPreInstallPath) && Directory.Exists(initialPreInstallPath))
             {
                 PreInstallPathBox.Text = Path.GetFullPath(initialPreInstallPath);
-                ScopePreRadio.IsChecked = true;
+                _scope = TargetScope.PreInstallOnly;
             }
 
-            LoadPersistentLogHistory();
-            _engine.LogSessionStartupDiagnostics();
-            AppendSessionStartupBannerToView();
-
+            SyncScopeRadiosFromState();
+            SyncPluginModeRadiosFromState();
             SyncUiFromTaskState();
+
+            _initialized = true;
+            _suppressSettingsSave = false;
+
+            ConfigureAdminBadge();
+            BackupPathDetailText.Text = _engine.SessionBackup;
+            SettingsPathDetailText.Text = $"Settings: {TelemetryEngine.GetSettingsFilePath()}";
+            LogPathDetailText.Text = $"Log file: {TelemetryEngine.GetDefaultLogFilePath()}";
+            FooterBackupText.Text = $"{TelemetryEngine.AppVersion}  •  Backups: {_engine.SessionBackup}";
+
+            UpdateTask6ModePanelState();
             UpdateScopeVisuals();
-            UpdateHeaderSubtitle();
-            RefreshPendingChangesIndicator();
-            _ = RefreshTargetsViewAsync();
+            UpdateNavUi();
+            RefreshTargetsView();
+
+            if (!string.IsNullOrWhiteSpace(loadWarning))
+            {
+                AppendLog($"[WARN] {loadWarning}", LogSeverity.Warning);
+            }
+            else if (existedOnDisk)
+            {
+                AppendLog($"Loaded saved settings from {TelemetryEngine.GetSettingsFilePath()} (Scope: {_scope}, Task #6 Mode: {_pluginMode}).", LogSeverity.Info);
+            }
+            else
+            {
+                AppendLog($"Initialized default settings ({TelemetryEngine.AppVersion}; Task #6 Default: ON, DisableLoadOnly).", LogSeverity.Info);
+            }
         }
 
         protected override void OnSourceInitialized(EventArgs e)
@@ -108,11 +140,58 @@ namespace NvidiaTelemetryReducer
             catch { }
         }
 
-        protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
+        protected override void OnClosing(CancelEventArgs e)
         {
-            _isClosing = true;
-            _engine.AppendPersistentLog("Application closing.", LogSeverity.Info);
+            if (_prePathSaveTimer.IsEnabled || _settingsDirty)
+            {
+                _prePathSaveTimer.Stop();
+                SaveSettings();
+            }
             base.OnClosing(e);
+        }
+
+        private void SaveSettings()
+        {
+            if (!_initialized || _suppressSettingsSave) return;
+            _prePathSaveTimer.Stop();
+
+            var settings = new AppSettings
+            {
+                Scope = _scope,
+                PreInstallPath = PreInstallPathBox.Text.Trim().Trim('"'),
+                PluginMode = _pluginMode,
+                TaskEnabledStates = _engine.SnapshotTaskStates()
+            };
+
+            if (TelemetryEngine.SaveSettings(settings, out string? error))
+            {
+                _settingsDirty = false;
+            }
+            else if (!string.IsNullOrWhiteSpace(error))
+            {
+                AppendLog($"[WARN] {error}", LogSeverity.Warning);
+            }
+        }
+
+        private void SyncScopeRadiosFromState()
+        {
+            ScopeAfterRadio.IsChecked = _scope == TargetScope.AfterInstallOnly;
+            ScopePreRadio.IsChecked = _scope == TargetScope.PreInstallOnly;
+            ScopeBothRadio.IsChecked = _scope == TargetScope.Both;
+        }
+
+        private void SyncPluginModeRadiosFromState()
+        {
+            ModeRegRadio.IsChecked = _pluginMode == PluginCleanupMode.DisableLoadOnly;
+            ModeDllRadio.IsChecked = _pluginMode == PluginCleanupMode.DeleteDllsOnly;
+            ModeBothRadio.IsChecked = _pluginMode == PluginCleanupMode.Both;
+        }
+
+        private void UpdateTask6ModePanelState()
+        {
+            bool task6On = Task6Toggle.IsChecked == true;
+            Task6ModePanel.IsEnabled = !_isBusy && task6On;
+            Task6ModePanel.Opacity = task6On ? 1.0 : 0.45;
         }
 
         private void ConfigureAdminBadge()
@@ -133,87 +212,33 @@ namespace NvidiaTelemetryReducer
             }
         }
 
-        private void LoadPersistentLogHistory()
-        {
-            var history = _engine.ReadRecentLogLines(1500, out bool truncated);
-            if (truncated)
-            {
-                AppendLineToRichTextBox(
-                    $"[INFO] Showing the most recent 1,500 lines from {_engine.LogFilePath}. Use 'Open Log File' or 'Copy Full Log' for complete history.",
-                    LogSeverity.Header,
-                    recordToDisk: false);
-            }
-            foreach (string line in history)
-            {
-                AppendLineToRichTextBox(line, InferSeverityFromLine(line), recordToDisk: false);
-            }
-        }
-
-        private void AppendSessionStartupBannerToView()
-        {
-            string now = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
-            AppendLineToRichTextBox(
-                $"[{now}] [HDR] [S:{_engine.SessionId}] --- New Session ({AppInfo.AppName} v{AppInfo.Version} | Dev: {AppInfo.Developer} | Info: {AppInfo.InfoCredit}) ---",
-                LogSeverity.Header,
-                recordToDisk: false);
-        }
-
-        private static LogSeverity InferSeverityFromLine(string line)
-        {
-            if (line.Contains("[ERROR]", StringComparison.Ordinal)) return LogSeverity.Error;
-            if (line.Contains("[WARN]", StringComparison.Ordinal)) return LogSeverity.Warning;
-            if (line.Contains("[OK]", StringComparison.Ordinal)) return LogSeverity.Success;
-            if (line.Contains("[HDR]", StringComparison.Ordinal)) return LogSeverity.Header;
-            return LogSeverity.Info;
-        }
-
-        private void RefreshPendingChangesIndicator()
-        {
-            if (!_initialized) return;
-            var (pending, reverted, sessions) = _engine.GetChangeCounts();
-
-            UndoAllChangesButton.Content = $"Undo All Tracked Changes ({pending})";
-            UndoAllChangesButton.IsEnabled = !_isBusy && pending > 0;
-            PendingChangesBadgeText.Text = sessions > 0
-                ? $"Pending undo: {pending} ({sessions} session(s))"
-                : $"Pending undo: {pending}";
-            PendingChangesBadgeBorder.ToolTip = $"Reverted historically: {reverted} | Ledger: {_engine.LedgerFilePath}";
-
-            if (pending > 0)
-            {
-                PendingChangesBadgeBorder.Background = (Brush)FindResource("AccentWarnBg");
-                PendingChangesBadgeBorder.BorderBrush = (Brush)FindResource("AccentWarn");
-                PendingChangesBadgeText.Foreground = (Brush)FindResource("AccentWarn");
-            }
-            else
-            {
-                PendingChangesBadgeBorder.Background = (Brush)FindResource("BgCard");
-                PendingChangesBadgeBorder.BorderBrush = (Brush)FindResource("BorderStrong");
-                PendingChangesBadgeText.Foreground = (Brush)FindResource("TextSecondary");
-            }
-        }
-
         private void NavButton_Checked(object sender, RoutedEventArgs e)
         {
             if (!_initialized) return;
+            UpdateNavUi();
+        }
 
-            TasksView.Visibility = TasksNav.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
-            TargetsView.Visibility = TargetsNav.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
-            LogView.Visibility = LogNav.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
-            AboutView.Visibility = AboutNav.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+        private void UpdateNavUi()
+        {
+            bool onBasic = BasicNav.IsChecked == true;
+            bool onTasks = TasksNav.IsChecked == true;
+            bool onTargets = TargetsNav.IsChecked == true;
+            bool onLog = LogNav.IsChecked == true;
+            bool onAbout = AboutNav.IsChecked == true;
 
-            if (TasksNav.IsChecked == true) PageTitleText.Text = "Tasks";
-            else if (TargetsNav.IsChecked == true)
-            {
-                PageTitleText.Text = "Targets & Services";
-                _ = RefreshTargetsViewAsync();
-            }
-            else if (LogNav.IsChecked == true)
-            {
-                PageTitleText.Text = "Activity Log";
-                RefreshPendingChangesIndicator();
-            }
-            else if (AboutNav.IsChecked == true) PageTitleText.Text = "About & License";
+            BasicView.Visibility = onBasic ? Visibility.Visible : Visibility.Collapsed;
+            TasksView.Visibility = onTasks ? Visibility.Visible : Visibility.Collapsed;
+            TargetsView.Visibility = onTargets ? Visibility.Visible : Visibility.Collapsed;
+            LogView.Visibility = onLog ? Visibility.Visible : Visibility.Collapsed;
+            AboutView.Visibility = onAbout ? Visibility.Visible : Visibility.Collapsed;
+
+            RunButton.Visibility = onBasic ? Visibility.Collapsed : Visibility.Visible;
+
+            if (onBasic) PageTitleText.Text = "Basic Mode";
+            else if (onTasks) PageTitleText.Text = "Tasks";
+            else if (onTargets) { PageTitleText.Text = "Targets & Services"; RefreshTargetsView(); }
+            else if (onLog) PageTitleText.Text = "Activity Log";
+            else if (onAbout) PageTitleText.Text = "About & License";
 
             UpdateHeaderSubtitle();
         }
@@ -221,6 +246,12 @@ namespace NvidiaTelemetryReducer
         private void UpdateHeaderSubtitle()
         {
             if (!_initialized) return;
+            if (BasicNav.IsChecked == true)
+            {
+                PageSubtitleText.Text = $"One-click safe configuration  •  {TelemetryEngine.AppVersion}";
+                return;
+            }
+
             int enabledCount = _engine.Tasks.Count(t => t.Enabled);
             string scopeLabel = _scope switch
             {
@@ -230,6 +261,11 @@ namespace NvidiaTelemetryReducer
                 _                            => _scope.ToString()
             };
             PageSubtitleText.Text = $"{enabledCount} of {_engine.Tasks.Count} tasks enabled  •  Scope: {scopeLabel}";
+        }
+
+        private void GoToTasksButton_Click(object sender, RoutedEventArgs e)
+        {
+            TasksNav.IsChecked = true;
         }
 
         private void ScopeRadio_Checked(object sender, RoutedEventArgs e)
@@ -242,6 +278,12 @@ namespace NvidiaTelemetryReducer
 
             UpdateScopeVisuals();
             UpdateHeaderSubtitle();
+
+            if (!_suppressSettingsSave)
+            {
+                _settingsDirty = true;
+                SaveSettings();
+            }
         }
 
         private void UpdateScopeVisuals()
@@ -274,6 +316,21 @@ namespace NvidiaTelemetryReducer
         {
             if (!_initialized) return;
             UpdateScopeVisuals();
+            if (!_suppressSettingsSave)
+            {
+                _settingsDirty = true;
+                _prePathSaveTimer.Stop();
+                _prePathSaveTimer.Start();
+            }
+        }
+
+        private void PreInstallPathBox_LostFocus(object sender, RoutedEventArgs e)
+        {
+            if (!_initialized || _suppressSettingsSave) return;
+            if (_prePathSaveTimer.IsEnabled || _settingsDirty)
+            {
+                SaveSettings();
+            }
         }
 
         private void BrowsePreInstallButton_Click(object sender, RoutedEventArgs e)
@@ -291,23 +348,51 @@ namespace NvidiaTelemetryReducer
 
             if (dialog.ShowDialog(this) == true)
             {
-                PreInstallPathBox.Text = dialog.FolderName;
-                if (_scope == TargetScope.AfterInstallOnly)
+                _suppressSettingsSave = true;
+                try
                 {
-                    ScopePreRadio.IsChecked = true;
+                    PreInstallPathBox.Text = dialog.FolderName;
+                    if (_scope == TargetScope.AfterInstallOnly)
+                    {
+                        _scope = TargetScope.PreInstallOnly;
+                        ScopePreRadio.IsChecked = true;
+                    }
                 }
-                _ = RefreshTargetsViewAsync();
+                finally
+                {
+                    _suppressSettingsSave = false;
+                }
+
+                _settingsDirty = true;
+                SaveSettings();
+                UpdateScopeVisuals();
+                UpdateHeaderSubtitle();
+                RefreshTargetsView();
             }
         }
 
         private void ClearPreInstallButton_Click(object sender, RoutedEventArgs e)
         {
-            PreInstallPathBox.Text = "";
-            if (_scope is TargetScope.PreInstallOnly or TargetScope.Both)
+            _suppressSettingsSave = true;
+            try
             {
-                ScopeAfterRadio.IsChecked = true;
+                PreInstallPathBox.Text = "";
+                if (_scope == TargetScope.PreInstallOnly || _scope == TargetScope.Both)
+                {
+                    _scope = TargetScope.AfterInstallOnly;
+                    ScopeAfterRadio.IsChecked = true;
+                }
             }
-            _ = RefreshTargetsViewAsync();
+            finally
+            {
+                _suppressSettingsSave = false;
+            }
+
+            _settingsDirty = true;
+            SaveSettings();
+            UpdateScopeVisuals();
+            UpdateHeaderSubtitle();
+            RefreshTargetsView();
         }
 
         private void TaskToggle_Click(object sender, RoutedEventArgs e)
@@ -317,7 +402,13 @@ namespace NvidiaTelemetryReducer
             if (task != null)
             {
                 task.Enabled = cb.IsChecked == true;
+                if (id == "6")
+                {
+                    UpdateTask6ModePanelState();
+                }
                 UpdateHeaderSubtitle();
+                _settingsDirty = true;
+                SaveSettings();
             }
         }
 
@@ -328,28 +419,51 @@ namespace NvidiaTelemetryReducer
             if (ModeDllRadio.IsChecked == true) _pluginMode = PluginCleanupMode.DeleteDllsOnly;
             else if (ModeBothRadio.IsChecked == true) _pluginMode = PluginCleanupMode.Both;
             else _pluginMode = PluginCleanupMode.DisableLoadOnly;
+
+            if (!_suppressSettingsSave)
+            {
+                _settingsDirty = true;
+                SaveSettings();
+            }
         }
 
         private void EnableAllButton_Click(object sender, RoutedEventArgs e)
         {
             foreach (var t in _engine.Tasks) t.Enabled = true;
             SyncUiFromTaskState();
+            UpdateTask6ModePanelState();
+            _settingsDirty = true;
+            SaveSettings();
         }
 
         private void DisableAllButton_Click(object sender, RoutedEventArgs e)
         {
             foreach (var t in _engine.Tasks) t.Enabled = false;
             SyncUiFromTaskState();
+            UpdateTask6ModePanelState();
+            _settingsDirty = true;
+            SaveSettings();
         }
 
         private void ResetDefaultsButton_Click(object sender, RoutedEventArgs e)
         {
-            var defaults = TelemetryEngine.CreateDefaultTasks().ToDictionary(t => t.Id, t => t.Enabled);
-            foreach (var t in _engine.Tasks)
+            _suppressSettingsSave = true;
+            try
             {
-                t.Enabled = defaults.TryGetValue(t.Id, out bool en) && en;
+                _engine.ApplyBasicDefaults();
+                _pluginMode = PluginCleanupMode.DisableLoadOnly;
+                SyncPluginModeRadiosFromState();
+                SyncUiFromTaskState();
+                UpdateTask6ModePanelState();
             }
-            SyncUiFromTaskState();
+            finally
+            {
+                _suppressSettingsSave = false;
+            }
+
+            _settingsDirty = true;
+            SaveSettings();
+            StatusText.Text = "Defaults restored (Task #6 ON — DisableLoad).";
         }
 
         private void SyncUiFromTaskState()
@@ -367,37 +481,54 @@ namespace NvidiaTelemetryReducer
         private void SetBusy(bool busy, string status)
         {
             _isBusy = busy;
+            BasicEnableButton.IsEnabled = !busy;
             RunButton.IsEnabled = !busy;
             RestartServicesButton.IsEnabled = !busy;
             BrowsePreInstallButton.IsEnabled = !busy;
             ClearPreInstallButton.IsEnabled = !busy;
             RefreshTargetsButton.IsEnabled = !busy;
-            CreateRestorePointButton.IsEnabled = !busy;
-            OpenSystemProtectionButton.IsEnabled = !busy;
+            EnableAllButton.IsEnabled = !busy;
+            DisableAllButton.IsEnabled = !busy;
+            ResetDefaultsButton.IsEnabled = !busy;
+            ScopeAfterRadio.IsEnabled = !busy;
+            ScopePreRadio.IsEnabled = !busy;
+            ScopeBothRadio.IsEnabled = !busy;
+            PreInstallPathBox.IsEnabled = !busy;
+
+            foreach (var cb in _taskToggles.Values)
+            {
+                cb.IsEnabled = !busy;
+            }
+
+            UpdateTask6ModePanelState();
             ActivityProgressBar.IsIndeterminate = busy;
             StatusText.Text = status;
-            RefreshPendingChangesIndicator();
         }
 
         private void AppendLog(string message, LogSeverity severity)
         {
-            _engine.AppendPersistentLog(message, severity);
-            if (_isClosing) return;
+            TelemetryEngine.TryAppendRawLogLine(message);
 
             Dispatcher.BeginInvoke(() =>
             {
-                if (_isClosing) return;
-                string stamp = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
-                string tag = severity switch
+                string stamp = DateTime.Now.ToString("HH:mm:ss");
+                string line = $"[{stamp}] {message}";
+                _logBuffer.AppendLine(line);
+
+                var colorBrush = severity switch
                 {
-                    LogSeverity.Success => "OK",
-                    LogSeverity.Warning => "WARN",
-                    LogSeverity.Error   => "ERROR",
-                    LogSeverity.Header  => "HDR",
-                    _                   => "INFO"
+                    LogSeverity.Success => (Brush)FindResource("NvGreen"),
+                    LogSeverity.Warning => (Brush)FindResource("AccentWarn"),
+                    LogSeverity.Error   => (Brush)FindResource("AccentDanger"),
+                    LogSeverity.Header  => (Brush)FindResource("AccentInfo"),
+                    _                   => (Brush)FindResource("TextPrimary")
                 };
-                string formatted = $"[{stamp}] [{tag}] [S:{_engine.SessionId}] {message}";
-                AppendLineToRichTextBox(formatted, severity, recordToDisk: false);
+
+                var p = new Paragraph { Margin = new Thickness(0, 1, 0, 1) };
+                p.Inlines.Add(new Run($"[{stamp}] ") { Foreground = (Brush)FindResource("TextMuted") });
+                p.Inlines.Add(new Run(message) { Foreground = colorBrush });
+                LogRichTextBox.Document.Blocks.Add(p);
+                LogRichTextBox.ScrollToEnd();
 
                 if (_isBusy)
                 {
@@ -406,139 +537,56 @@ namespace NvidiaTelemetryReducer
             });
         }
 
-        private void AppendLineToRichTextBox(string fullLine, LogSeverity severity, bool recordToDisk)
-        {
-            if (recordToDisk)
-            {
-                _engine.AppendPersistentLog(fullLine, severity);
-            }
-
-            _viewLogBuffer.AppendLine(fullLine);
-
-            var colorBrush = severity switch
-            {
-                LogSeverity.Success => (Brush)FindResource("NvGreen"),
-                LogSeverity.Warning => (Brush)FindResource("AccentWarn"),
-                LogSeverity.Error   => (Brush)FindResource("AccentDangerText"),
-                LogSeverity.Header  => (Brush)FindResource("AccentInfo"),
-                _                   => (Brush)FindResource("TextPrimary")
-            };
-
-            var p = new Paragraph { Margin = new Thickness(0, 1, 0, 1) };
-            p.Inlines.Add(new Run(fullLine) { Foreground = colorBrush });
-            LogRichTextBox.Document.Blocks.Add(p);
-            LogRichTextBox.ScrollToEnd();
-        }
-
-        private async void CreateRestorePointButton_Click(object sender, RoutedEventArgs e)
+        private async void BasicEnableButton_Click(object sender, RoutedEventArgs e)
         {
             if (_isBusy) return;
 
-            SetBusy(true, "Creating Windows System Restore Point (this may take up to a minute)...");
-            RestorePointStatusText.Text = "Status: Creating restore point via Windows System Restore...";
-            RestorePointStatusText.Foreground = (Brush)FindResource("AccentWarn");
-
-            RestorePointResult result;
+            _suppressSettingsSave = true;
             try
             {
-                result = await Task.Run(() => _engine.CreateSystemRestorePoint(AppendLog));
+                _scope = TargetScope.AfterInstallOnly;
+                _pluginMode = PluginCleanupMode.DisableLoadOnly;
+                _engine.ApplyBasicDefaults();
+                SyncScopeRadiosFromState();
+                SyncPluginModeRadiosFromState();
+                SyncUiFromTaskState();
+                UpdateTask6ModePanelState();
+                UpdateScopeVisuals();
             }
             finally
             {
-                SetBusy(false, "Restore point operation finished.");
+                _suppressSettingsSave = false;
             }
 
-            if (result.Success)
+            _settingsDirty = true;
+            SaveSettings();
+            BasicLastActionText.Text = $"Basic defaults applied and saved at {DateTime.Now:HH:mm:ss}.";
+
+            if (!TelemetryEngine.IsAdmin())
             {
-                RestorePointStatusText.Text = $"Status: {result.Message} (\"{result.Description}\")";
-                RestorePointStatusText.Foreground = (Brush)FindResource("NvGreen");
-                StatusText.Text = result.Message;
-                MessageBox.Show(
-                    this,
-                    $"{result.Message}\n\nDescription: {result.Description}",
-                    "System Restore Point Created",
+                MessageBox.Show(this,
+                    "Basic settings were saved, but Administrator privileges are required to apply live system changes. Restart this executable as Administrator and click Enable Basic Settings again.",
+                    "Administrator Required",
                     MessageBoxButton.OK,
-                    MessageBoxImage.Information);
+                    MessageBoxImage.Warning);
                 return;
             }
 
-            RestorePointStatusText.Text = $"Status: Failed — {result.Message}";
-            RestorePointStatusText.Foreground = (Brush)FindResource("AccentDangerText");
-
-            if (result.ProtectionDisabled)
-            {
-                var choice = MessageBox.Show(
-                    this,
-                    "System Protection appears to be disabled on the system drive.\n\n" +
-                    "Yes = Enable System Protection on the system drive and retry creating a restore point\n" +
-                    "No = Open Windows System Protection settings (SystemPropertiesProtection.exe)\n" +
-                    "Cancel = Dismiss\n\n" +
-                    $"Details:\n{result.Diagnostics}",
-                    "System Protection Disabled",
-                    MessageBoxButton.YesNoCancel,
-                    MessageBoxImage.Warning);
-
-                if (choice == MessageBoxResult.Yes)
-                {
-                    SetBusy(true, "Enabling System Protection and retrying restore point...");
-                    var (enabledOk, enableOut) = await Task.Run(() => _engine.EnableSystemProtection(AppendLog));
-                    if (enabledOk)
-                    {
-                        var retry = await Task.Run(() => _engine.CreateSystemRestorePoint(AppendLog));
-                        SetBusy(false, retry.Message);
-                        if (retry.Success)
-                        {
-                            RestorePointStatusText.Text = $"Status: {retry.Message} (\"{retry.Description}\")";
-                            RestorePointStatusText.Foreground = (Brush)FindResource("NvGreen");
-                            MessageBox.Show(this, retry.Message, "System Restore Point Created", MessageBoxButton.OK, MessageBoxImage.Information);
-                        }
-                        else
-                        {
-                            RestorePointStatusText.Text = $"Status: Failed — {retry.Message}";
-                            RestorePointStatusText.Foreground = (Brush)FindResource("AccentDangerText");
-                            MessageBox.Show(this, $"{retry.Message}\n\n{retry.Diagnostics}", "Restore Point Failed", MessageBoxButton.OK, MessageBoxImage.Error);
-                        }
-                    }
-                    else
-                    {
-                        SetBusy(false, "Failed to enable System Protection.");
-                        MessageBox.Show(this, $"Could not enable System Protection automatically:\n\n{enableOut}", "System Protection Error", MessageBoxButton.OK, MessageBoxImage.Error);
-                    }
-                }
-                else if (choice == MessageBoxResult.No)
-                {
-                    OpenSystemProtectionButton_Click(sender, e);
-                }
-            }
-            else
-            {
-                MessageBox.Show(
-                    this,
-                    $"{result.Message}\n\nDetails saved to {_engine.LogFilePath}:\n{result.Diagnostics}",
-                    "Restore Point Failed",
-                    MessageBoxButton.OK,
-                    MessageBoxImage.Error);
-            }
-        }
-
-        private void OpenSystemProtectionButton_Click(object sender, RoutedEventArgs e)
-        {
-            try
-            {
-                TelemetryEngine.OpenSystemProtectionDialog();
-                AppendLog("[RP] Opened Windows System Protection settings (SystemPropertiesProtection.exe).", LogSeverity.Info);
-            }
-            catch (Exception ex)
-            {
-                AppendLog($"[RP] [ERROR] Failed to open SystemPropertiesProtection.exe: {ex.Message}", LogSeverity.Error);
-                MessageBox.Show(this, ex.Message, "Unable to Open System Protection", MessageBoxButton.OK, MessageBoxImage.Error);
-            }
+            await ExecuteSelectedTasksAsync("Basic Mode");
         }
 
         private async void RunButton_Click(object sender, RoutedEventArgs e)
         {
             if (_isBusy) return;
+            if (_prePathSaveTimer.IsEnabled || _settingsDirty)
+            {
+                SaveSettings();
+            }
+            await ExecuteSelectedTasksAsync("Tasks");
+        }
 
+        private async Task ExecuteSelectedTasksAsync(string sourceLabel)
+        {
             var selected = _engine.Tasks.Where(t => t.Enabled).ToList();
             if (selected.Count == 0)
             {
@@ -575,7 +623,7 @@ namespace NvidiaTelemetryReducer
             };
 
             LogNav.IsChecked = true;
-            SetBusy(true, "Running selected tasks...");
+            SetBusy(true, $"Running {sourceLabel} tasks...");
 
             RunSummary? summary = null;
             try
@@ -584,14 +632,14 @@ namespace NvidiaTelemetryReducer
             }
             catch (Exception ex)
             {
-                AppendLog($"[ERROR] Unhandled failure: {ex.GetType().FullName}: {ex.Message}", LogSeverity.Error);
+                AppendLog($"[ERROR] Unhandled failure: {ex.Message}", LogSeverity.Error);
+                TelemetryEngine.TryAppendCrashLog($"ExecuteSelectedTasksAsync ({sourceLabel})", ex);
                 MessageBox.Show(this, ex.Message, "Execution Error", MessageBoxButton.OK, MessageBoxImage.Error);
             }
             finally
             {
                 SetBusy(false, "Completed.");
-                RefreshPendingChangesIndicator();
-                _ = RefreshTargetsViewAsync();
+                RefreshTargetsView();
             }
 
             if (summary != null && summary.LiveSystemModified)
@@ -606,82 +654,6 @@ namespace NvidiaTelemetryReducer
                 if (result == MessageBoxResult.Yes)
                 {
                     await RestartServicesAsync();
-                }
-            }
-        }
-
-        private async void UndoAllChangesButton_Click(object sender, RoutedEventArgs e)
-        {
-            if (_isBusy) return;
-            var (pending, _, sessions) = _engine.GetChangeCounts();
-            if (pending == 0)
-            {
-                MessageBox.Show(this, "There are no pending tracked changes to undo.", "Nothing to Undo",
-                    MessageBoxButton.OK, MessageBoxImage.Information);
-                return;
-            }
-
-            var confirm = MessageBox.Show(
-                this,
-                $"Revert all {pending} pending tracked change(s) across {sessions} session(s) in reverse order?\n\n" +
-                "Files modified externally (e.g., after a driver update) will be skipped and logged rather than overwritten.",
-                "Undo All Tracked Changes",
-                MessageBoxButton.YesNo,
-                MessageBoxImage.Warning);
-
-            if (confirm != MessageBoxResult.Yes) return;
-
-            SetBusy(true, "Reverting tracked changes...");
-            UndoSummary? summary = null;
-            try
-            {
-                summary = await Task.Run(() => _engine.UndoAllTrackedChanges(AppendLog));
-            }
-            catch (Exception ex)
-            {
-                AppendLog($"[UNDO] [ERROR] Unhandled rollback error: {ex.GetType().FullName}: {ex.Message}", LogSeverity.Error);
-                MessageBox.Show(this, ex.Message, "Undo Error", MessageBoxButton.OK, MessageBoxImage.Error);
-            }
-            finally
-            {
-                SetBusy(false, "Undo finished.");
-                RefreshPendingChangesIndicator();
-                _ = RefreshTargetsViewAsync();
-            }
-
-            if (summary != null)
-            {
-                if (summary.LiveSystemModified)
-                {
-                    RestartBannerBorder.Visibility = Visibility.Visible;
-                }
-
-                string msg =
-                    $"Restored: {summary.Restored}\n" +
-                    $"Already original: {summary.AlreadyOriginal}\n" +
-                    $"Skipped (external change / missing): {summary.SkippedExternal}\n" +
-                    $"Failed: {summary.Failed}\n\n" +
-                    $"Full details logged to:\n{_engine.LogFilePath}";
-
-                MessageBox.Show(
-                    this,
-                    msg,
-                    "Undo Summary",
-                    MessageBoxButton.OK,
-                    summary.Failed > 0 ? MessageBoxImage.Warning : MessageBoxImage.Information);
-
-                if (summary.LiveSystemModified)
-                {
-                    var restart = MessageBox.Show(
-                        this,
-                        "Live system files or registry keys were reverted.\n\nRestart NVDisplay.ContainerLocalSystem and NvContainerLocalSystem now?",
-                        "Restart NVIDIA Services",
-                        MessageBoxButton.YesNo,
-                        MessageBoxImage.Question);
-                    if (restart == MessageBoxResult.Yes)
-                    {
-                        await RestartServicesAsync();
-                    }
                 }
             }
         }
@@ -704,178 +676,182 @@ namespace NvidiaTelemetryReducer
             finally
             {
                 SetBusy(false, "Service restart finished.");
-                _ = RefreshTargetsViewAsync();
+                RefreshTargetsView();
             }
         }
 
-        private async void RefreshTargetsButton_Click(object sender, RoutedEventArgs e)
+        private void RefreshTargetsButton_Click(object sender, RoutedEventArgs e)
         {
             if (_isBusy) return;
-            await RefreshTargetsViewAsync();
+            RefreshTargetsView();
             StatusText.Text = "Targets and service status refreshed.";
         }
 
-        private async Task RefreshTargetsViewAsync()
+        private void RefreshTargetsView()
         {
-            string prePath = PreInstallPathBox.Text.Trim().Trim('"');
-            try
+            string dispStatus = TelemetryEngine.GetServiceStatus("NVDisplay.ContainerLocalSystem");
+            string appStatus = TelemetryEngine.GetServiceStatus("NvContainerLocalSystem");
+
+            ServiceDisplayStatusText.Text = dispStatus;
+            ServiceDisplayStatusText.Foreground = dispStatus == "RUNNING"
+                ? (Brush)FindResource("NvGreen")
+                : (Brush)FindResource("TextSecondary");
+
+            ServiceAppStatusText.Text = appStatus;
+            ServiceAppStatusText.Foreground = appStatus == "RUNNING"
+                ? (Brush)FindResource("NvGreen")
+                : (Brush)FindResource("TextSecondary");
+
+            AfterInstallListPanel.Children.Clear();
+            var afterRoots = TelemetryEngine.GetAfterInstallRoots();
+            if (afterRoots.Count == 0)
             {
-                var data = await Task.Run(() => (
-                    DispStatus: TelemetryEngine.GetServiceStatus("NVDisplay.ContainerLocalSystem"),
-                    AppStatus: TelemetryEngine.GetServiceStatus("NvContainerLocalSystem"),
-                    AfterRoots: TelemetryEngine.GetAfterInstallRoots(),
-                    PreDirs: TelemetryEngine.GetPreInstallDisplayDriverDirs(prePath)
-                ));
-
-                if (_isClosing) return;
-
-                ServiceDisplayStatusText.Text = data.DispStatus;
-                ServiceDisplayStatusText.Foreground = data.DispStatus == "RUNNING"
-                    ? (Brush)FindResource("NvGreen")
-                    : (Brush)FindResource("TextSecondary");
-
-                ServiceAppStatusText.Text = data.AppStatus;
-                ServiceAppStatusText.Foreground = data.AppStatus == "RUNNING"
-                    ? (Brush)FindResource("NvGreen")
-                    : (Brush)FindResource("TextSecondary");
-
-                AfterInstallListPanel.Children.Clear();
-                if (data.AfterRoots.Count == 0)
+                AfterInstallListPanel.Children.Add(new TextBlock
+                {
+                    Text = "No NVIDIA after-install directories found on this system.",
+                    Foreground = (Brush)FindResource("TextMuted"),
+                    FontSize = 12
+                });
+            }
+            else
+            {
+                foreach (string dir in afterRoots)
                 {
                     AfterInstallListPanel.Children.Add(new TextBlock
                     {
-                        Text = "No NVIDIA after-install directories found on this system.",
-                        Foreground = (Brush)FindResource("TextMuted"),
-                        FontSize = 12
-                    });
-                }
-                else
-                {
-                    foreach (string dir in data.AfterRoots)
-                    {
-                        AfterInstallListPanel.Children.Add(new TextBlock
-                        {
-                            Text = $"•  {dir}",
-                            FontFamily = (FontFamily)FindResource("MonoFont"),
-                            FontSize = 11.5,
-                            Foreground = (Brush)FindResource("TextPrimary"),
-                            Margin = new Thickness(0, 2, 0, 2),
-                            TextWrapping = TextWrapping.Wrap
-                        });
-                    }
-                }
-
-                PreInstallListPanel.Children.Clear();
-                if (string.IsNullOrWhiteSpace(prePath))
-                {
-                    PreInstallListPanel.Children.Add(new TextBlock
-                    {
-                        Text = "No Pre-Install folder selected.",
-                        Foreground = (Brush)FindResource("TextMuted"),
-                        FontSize = 12
-                    });
-                }
-                else if (data.PreDirs.Count == 0)
-                {
-                    PreInstallListPanel.Children.Add(new TextBlock
-                    {
-                        Text = $"No Display.Driver subfolder detected under {prePath}.",
-                        Foreground = (Brush)FindResource("AccentWarn"),
-                        FontSize = 12,
+                        Text = $"•  {dir}",
+                        FontFamily = (FontFamily)FindResource("MonoFont"),
+                        FontSize = 11.5,
+                        Foreground = (Brush)FindResource("TextPrimary"),
+                        Margin = new Thickness(0, 2, 0, 2),
                         TextWrapping = TextWrapping.Wrap
                     });
                 }
-                else
-                {
-                    foreach (string dir in data.PreDirs)
-                    {
-                        PreInstallListPanel.Children.Add(new TextBlock
-                        {
-                            Text = $"•  {dir}",
-                            FontFamily = (FontFamily)FindResource("MonoFont"),
-                            FontSize = 11.5,
-                            Foreground = (Brush)FindResource("TextPrimary"),
-                            Margin = new Thickness(0, 2, 0, 2),
-                            TextWrapping = TextWrapping.Wrap
-                        });
-                    }
-                }
             }
-            catch (Exception ex)
+
+            PreInstallListPanel.Children.Clear();
+            string prePath = PreInstallPathBox.Text.Trim().Trim('"');
+            var preDirs = TelemetryEngine.GetPreInstallDisplayDriverDirs(prePath);
+            if (string.IsNullOrWhiteSpace(prePath))
             {
-                AppendLog($"[WARN] Failed to refresh targets view: {ex.Message}", LogSeverity.Warning);
+                PreInstallListPanel.Children.Add(new TextBlock
+                {
+                    Text = "No Pre-Install folder selected.",
+                    Foreground = (Brush)FindResource("TextMuted"),
+                    FontSize = 12
+                });
+            }
+            else if (preDirs.Count == 0)
+            {
+                PreInstallListPanel.Children.Add(new TextBlock
+                {
+                    Text = $"No Display.Driver subfolder detected under {prePath}.",
+                    Foreground = (Brush)FindResource("AccentWarn"),
+                    FontSize = 12,
+                    TextWrapping = TextWrapping.Wrap
+                });
+            }
+            else
+            {
+                foreach (string dir in preDirs)
+                {
+                    PreInstallListPanel.Children.Add(new TextBlock
+                    {
+                        Text = $"•  {dir}",
+                        FontFamily = (FontFamily)FindResource("MonoFont"),
+                        FontSize = 11.5,
+                        Foreground = (Brush)FindResource("TextPrimary"),
+                        Margin = new Thickness(0, 2, 0, 2),
+                        TextWrapping = TextWrapping.Wrap
+                    });
+                }
             }
         }
 
-        private void OpenDataFolderButton_Click(object sender, RoutedEventArgs e)
+        private void UserGuideButton_Click(object sender, RoutedEventArgs e)
         {
-            try
+            var guide = new UserGuideWindow { Owner = this };
+            guide.ShowDialog();
+        }
+
+        private void GitHubButton_Click(object sender, RoutedEventArgs e)
+        {
+            OpenUrl(TelemetryEngine.GitHubUrl);
+        }
+
+        private void Guru3DButton_Click(object sender, RoutedEventArgs e)
+        {
+            OpenUrl(TelemetryEngine.Guru3DUrl);
+        }
+
+        private void OpenBackupButton_Click(object sender, RoutedEventArgs e)
+        {
+            string targetDir = Directory.Exists(_engine.SessionBackup) ? _engine.SessionBackup : _engine.BackupRoot;
+            Directory.CreateDirectory(targetDir);
+            OpenPath(targetDir);
+        }
+
+        private void OpenAppDataButton_Click(object sender, RoutedEventArgs e)
+        {
+            string dir = TelemetryEngine.GetAppDataDir();
+            Directory.CreateDirectory(dir);
+            OpenPath(dir);
+        }
+
+        private void ReportIssueButton_Click(object sender, RoutedEventArgs e)
+        {
+            var dialog = new IssueReportWindow(
+                _engine,
+                _scope,
+                PreInstallPathBox.Text.Trim().Trim('"'),
+                _pluginMode,
+                _logBuffer.ToString())
             {
-                Directory.CreateDirectory(_engine.DataRoot);
-                Process.Start(new ProcessStartInfo
-                {
-                    FileName = _engine.DataRoot,
-                    UseShellExecute = true
-                });
-            }
-            catch (Exception ex)
+                Owner = this
+            };
+
+            if (dialog.ShowDialog() == true && !string.IsNullOrWhiteSpace(dialog.SavedReportPath))
             {
-                AppendLog($"[ERROR] Could not open data folder '{_engine.DataRoot}': {ex.Message}", LogSeverity.Error);
-                MessageBox.Show(this, ex.Message, "Open Folder Failed", MessageBoxButton.OK, MessageBoxImage.Error);
+                StatusText.Text = $"Diagnostic report saved: {dialog.SavedReportPath}";
             }
         }
 
         private void OpenLogFileButton_Click(object sender, RoutedEventArgs e)
         {
-            try
+            string logPath = TelemetryEngine.GetDefaultLogFilePath();
+            if (File.Exists(logPath))
             {
-                Directory.CreateDirectory(_engine.DataRoot);
-                if (!File.Exists(_engine.LogFilePath))
-                {
-                    File.WriteAllText(_engine.LogFilePath, "", new UTF8Encoding(false));
-                }
-                Process.Start(new ProcessStartInfo
-                {
-                    FileName = _engine.LogFilePath,
-                    UseShellExecute = true
-                });
+                OpenPath(logPath);
             }
-            catch (Exception ex)
+            else
             {
-                AppendLog($"[ERROR] Could not open log file '{_engine.LogFilePath}': {ex.Message}", LogSeverity.Error);
-                MessageBox.Show(this, ex.Message, "Open Log File Failed", MessageBoxButton.OK, MessageBoxImage.Error);
+                string dir = TelemetryEngine.GetAppDataDir();
+                Directory.CreateDirectory(dir);
+                OpenPath(dir);
             }
         }
 
         private void CopyLogButton_Click(object sender, RoutedEventArgs e)
         {
-            string fullText = _engine.ReadFullLogFileText();
-            if (string.IsNullOrEmpty(fullText))
+            if (_logBuffer.Length > 0)
             {
-                fullText = _viewLogBuffer.ToString();
-            }
-
-            if (fullText.Length > 0)
-            {
-                Clipboard.SetText(fullText);
-                StatusText.Text = $"Full persistent log copied to clipboard ({fullText.Length:N0} chars).";
-            }
-            else
-            {
-                StatusText.Text = "Log is empty.";
+                try
+                {
+                    Clipboard.SetText(_logBuffer.ToString());
+                    StatusText.Text = "Activity log copied to clipboard.";
+                }
+                catch (Exception ex)
+                {
+                    StatusText.Text = $"Clipboard error: {ex.Message}";
+                }
             }
         }
 
         private void ClearLogButton_Click(object sender, RoutedEventArgs e)
         {
-            _viewLogBuffer.Clear();
+            _logBuffer.Clear();
             LogRichTextBox.Document.Blocks.Clear();
-            StatusText.Text = "Log view cleared (saved log file and undo history preserved).";
-        }
-
-        private void OpenGuru3dButton_Click(object sender, RoutedEventArgs e)
-        {
-            OpenUrl(AppInfo.Guru3dUrl);
+            StatusText.Text = "Session log view cleared (persistent nvtr.log retained).";
         }
 
         private void SourceLink_RequestNavigate(object sender, RequestNavigateEventArgs e)
@@ -892,8 +868,25 @@ namespace NvidiaTelemetryReducer
             }
             catch (Exception ex)
             {
-                AppendLog($"[ERROR] Could not open URL '{url}': {ex.Message}", LogSeverity.Error);
-                MessageBox.Show(this, $"Could not open browser for:\n{url}\n\n{ex.Message}", "Open Link Failed", MessageBoxButton.OK, MessageBoxImage.Error);
+                MessageBox.Show(this, $"Could not open URL:\n{url}\n\n{ex.Message}", "Open Link Failed",
+                    MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+        }
+
+        private void OpenPath(string path)
+        {
+            try
+            {
+                Process.Start(new ProcessStartInfo
+                {
+                    FileName = path,
+                    UseShellExecute = true
+                });
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, $"Could not open path:\n{path}\n\n{ex.Message}", "Open Path Failed",
+                    MessageBoxButton.OK, MessageBoxImage.Warning);
             }
         }
     }

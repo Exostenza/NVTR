@@ -1,6 +1,7 @@
-// Developer: Exostenza | Technical information supplied by: m_h_w
+// Developer: Exostenza | Technical information supplied by: m_w_h
 using System;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Threading;
@@ -15,6 +16,10 @@ namespace NvidiaTelemetryReducer
             AppDomain.CurrentDomain.UnhandledException += OnCurrentDomainUnhandledException;
             TaskScheduler.UnobservedTaskException += OnUnobservedTaskException;
 
+            TelemetryEngine.TryAppendRawLogLine(
+                $"=== {TelemetryEngine.AppName} {TelemetryEngine.AppVersion} started " +
+                $"(OS: {Environment.OSVersion.VersionString}, Runtime: {RuntimeInformation.FrameworkDescription}, Admin: {TelemetryEngine.IsAdmin()}) ===");
+
             string? initialPath = (e.Args.Length > 0 && Directory.Exists(e.Args[0]))
                 ? Path.GetFullPath(e.Args[0])
                 : null;
@@ -28,7 +33,7 @@ namespace NvidiaTelemetryReducer
             TelemetryEngine.TryAppendCrashLog("DispatcherUnhandledException", e.Exception);
             MessageBox.Show(
                 $"An unexpected UI error occurred and was logged to:\n{TelemetryEngine.GetDefaultLogFilePath()}\n\n{e.Exception.Message}",
-                "Unexpected Error",
+                $"{TelemetryEngine.AppName} {TelemetryEngine.AppVersion} — Unexpected Error",
                 MessageBoxButton.OK,
                 MessageBoxImage.Error);
             e.Handled = true;

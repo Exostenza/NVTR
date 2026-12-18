@@ -8,15 +8,15 @@
     <Nullable>enable</Nullable>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <AssemblyName>NvidiaTelemetryReducer</AssemblyName>
-    <RootNamespace>NvidiaTelemetryReducer</RootNamespace>
-    <Version>1.1.0</Version>
-    <AssemblyVersion>1.1.0.0</AssemblyVersion>
-    <FileVersion>1.1.0.0</FileVersion>
-    <Product>NVIDIA App &amp; Driver Telemetry Reducer</Product>
-    <AssemblyTitle>NVIDIA App &amp; Driver Telemetry Reducer</AssemblyTitle>
-    <Authors>Exostenza</Authors>
-    <Company>Exostenza</Company>
-    <Copyright>Copyright (c) 2026 Exostenza. Technical information supplied by m_h_w.</Copyright>
-    <Description>Developed by Exostenza. Technical information supplied by m_h_w. Official discussion: https://forums.guru3d.com/threads/nvidia-telemetry-logging-reducer.462827/</Description>
+    <Version>0.0.3</Version>
+    <AssemblyVersion>0.0.3.0</AssemblyVersion>
+    <FileVersion>0.0.3.0</FileVersion>
+    <InformationalVersion>0.0.3</InformationalVersion>
+    <Product>NVTR Exostenza Edition™</Product>
+    <Description>NVIDIA App &amp; Driver Telemetry Reducer (v0.0.3)</Description>
   </PropertyGroup>
+
+  <ItemGroup>
+    <Resource Include="Assets\nvtr_logo.jpg" />
+  </ItemGroup>
 </Project>
