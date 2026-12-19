@@ -831,6 +831,53 @@ namespace NvidiaTelemetryReducer
             }
         }
 
+        public static void LogSessionStartupDiagnostics()
+        {
+            foreach (string line in BuildStartupDiagnostics(DataPaths.DataRoot, new LedgerStore(DataPaths.LedgerPath)))
+            {
+                TryAppendRawLogLine(line);
+            }
+        }
+
+        // First thing in nvtr.log every launch, so a pasted log already says what machine and state it came from.
+        internal static List<string> BuildStartupDiagnostics(string dataRoot, LedgerStore ledger)
+        {
+            var lines = new List<string>
+            {
+                $"=== {AppName} {AppVersion} started ===",
+                $"Developers: {Developers} | Technical information: {InfoCredit}",
+                $"Source: {GitHubUrl}",
+                $"OS: {ReadWindowsBuildInfo()} | Runtime: {RuntimeInformation.FrameworkDescription} | Arch: {RuntimeInformation.ProcessArchitecture}",
+                $"Admin: {IsAdmin()} | DataRoot: {dataRoot} | Culture: {CultureInfo.CurrentCulture.Name}"
+            };
+
+            try
+            {
+                var (pending, reverted, sessions) = ledger.Counts();
+                lines.Add($"Ledger: {pending} pending change(s) across {sessions} session(s), {reverted} reverted.");
+            }
+            catch (Exception ex)
+            {
+                lines.Add($"Ledger: (couldn't read {ledger.Path}: {ex.Message})");
+            }
+
+            foreach (string driver in ReadNvidiaDriverInfo())
+            {
+                lines.Add($"NVIDIA driver: {driver}");
+            }
+            return lines;
+        }
+
+        // Windows 11 still says "Windows 10" in ProductName. Build 22000 is the first 11 build.
+        internal static string FixWindowsProductName(string product, string build)
+        {
+            if (int.TryParse(build, out int b) && b >= 22000 && product.StartsWith("Windows 10", StringComparison.OrdinalIgnoreCase))
+            {
+                return "Windows 11" + product["Windows 10".Length..];
+            }
+            return product;
+        }
+
         private static string ReadWindowsBuildInfo()
         {
             try
@@ -841,7 +888,7 @@ namespace NvidiaTelemetryReducer
                 string displayVer = key.GetValue("DisplayVersion")?.ToString() ?? "";
                 string build = key.GetValue("CurrentBuild")?.ToString() ?? "";
                 string ubr = key.GetValue("UBR")?.ToString() ?? "";
-                return $"{product} {displayVer} (Build {build}.{ubr})".Trim();
+                return $"{FixWindowsProductName(product, build)} {displayVer} (Build {build}.{ubr})".Trim();
             }
             catch (Exception ex)
             {

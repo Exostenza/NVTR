@@ -1,7 +1,6 @@
 // Developer: Exostenza | Technical information supplied by: m_w_h
 using System;
 using System.IO;
-using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Threading;
@@ -24,9 +23,7 @@ namespace NvidiaTelemetryReducer
             AppDomain.CurrentDomain.UnhandledException += OnCurrentDomainUnhandledException;
             TaskScheduler.UnobservedTaskException += OnUnobservedTaskException;
 
-            TelemetryEngine.TryAppendRawLogLine(
-                $"=== {TelemetryEngine.AppName} {TelemetryEngine.AppVersion} started " +
-                $"(OS: {Environment.OSVersion.VersionString}, Runtime: {RuntimeInformation.FrameworkDescription}, Admin: {TelemetryEngine.IsAdmin()}) ===");
+            TelemetryEngine.LogSessionStartupDiagnostics();
 
             string? initialPath = (e.Args.Length > 0 && Directory.Exists(e.Args[0]))
                 ? Path.GetFullPath(e.Args[0])
