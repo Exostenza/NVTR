@@ -76,12 +76,17 @@ namespace NvidiaTelemetryReducer
         public int TasksSkipped { get; set; }
     }
 
+    internal interface ITrustedInstallerScope : IDisposable
+    {
+        bool IsActive { get; }
+    }
+
     /// <summary>
     /// Temporarily impersonates NT SERVICE\TrustedInstaller using a two-step
     /// Admin -> SYSTEM (winlogon.exe) -> TrustedInstaller hop so files inside
     /// C:\Windows\System32\DriverStore\FileRepository can be modified or deleted.
     /// </summary>
-    internal sealed class TrustedInstallerScope : IDisposable
+    internal sealed class TrustedInstallerScope : ITrustedInstallerScope
     {
         private const uint PROCESS_QUERY_INFORMATION = 0x0400;
         private const uint PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
@@ -151,14 +156,20 @@ namespace NvidiaTelemetryReducer
         private static extern bool CloseHandle(IntPtr handle);
 
         private IntPtr _tiDupTokenHandle;
-        private bool _impersonating;
+        // Two flags on purpose: after Step 1 the thread is already SYSTEM, even though we're not TI yet.
+        // Dispose has to revert in that state too, or the thread stays SYSTEM for whatever runs next.
+        private bool _revertNeeded;
+        private bool _isTrustedInstaller;
         private bool _disposed;
 
-        public bool IsActive => _impersonating;
+        public bool IsActive => _isTrustedInstaller;
 
         private TrustedInstallerScope() { }
 
-        public static TrustedInstallerScope TryEnter(Action<string, LogSeverity> log)
+        public static TrustedInstallerScope TryEnter(Action<string, LogSeverity> log) =>
+            TryEnter(log, name => Process.GetProcessesByName(name).FirstOrDefault());
+
+        internal static TrustedInstallerScope TryEnter(Action<string, LogSeverity> log, Func<string, Process?> findProcess)
         {
             var scope = new TrustedInstallerScope();
             if (!TelemetryEngine.IsAdmin())
@@ -181,28 +192,29 @@ namespace NvidiaTelemetryReducer
                 EnsureTrustedInstallerServiceRunning();
 
                 // Step 1: Hop to SYSTEM via winlogon.exe and enable SeDebugPrivilege on the SYSTEM token
-                if (!TryImpersonateProcess("winlogon", TOKEN_DUPLICATE | TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY,
+                if (!TryImpersonateProcess(findProcess, "winlogon", TOKEN_DUPLICATE | TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY,
                         enableDebugOnToken: true, out IntPtr sysDupToken, out string sysError))
                 {
                     log($"[TI] Step 1 (SYSTEM) failed: {sysError}", LogSeverity.Warning);
                     return scope;
                 }
 
+                scope._revertNeeded = true;
                 log("[TI] Step 1 succeeded (impersonating SYSTEM via winlogon).", LogSeverity.Info);
 
                 try
                 {
                     // Step 2: While running as SYSTEM with SeDebugPrivilege, duplicate TrustedInstaller with minimal rights
-                    if (!TryImpersonateProcess("TrustedInstaller", TOKEN_DUPLICATE,
+                    if (!TryImpersonateProcess(findProcess, "TrustedInstaller", TOKEN_DUPLICATE,
                             enableDebugOnToken: false, out IntPtr tiDupToken, out string tiError))
                     {
                         log($"[TI] Step 2 (TrustedInstaller) failed: {tiError}", LogSeverity.Warning);
-                        RevertToSelf();
+                        scope.Dispose();
                         return scope;
                     }
 
                     scope._tiDupTokenHandle = tiDupToken;
-                    scope._impersonating = true;
+                    scope._isTrustedInstaller = true;
                 }
                 finally
                 {
@@ -219,6 +231,7 @@ namespace NvidiaTelemetryReducer
         }
 
         private static bool TryImpersonateProcess(
+            Func<string, Process?> findProcess,
             string processName,
             uint openTokenAccess,
             bool enableDebugOnToken,
@@ -228,7 +241,7 @@ namespace NvidiaTelemetryReducer
             dupToken = IntPtr.Zero;
             error = "";
 
-            using var proc = Process.GetProcessesByName(processName).FirstOrDefault();
+            using var proc = findProcess(processName);
             if (proc == null)
             {
                 error = $"{processName} process could not be located.";
@@ -247,6 +260,7 @@ namespace NvidiaTelemetryReducer
             }
 
             IntPtr tokenHandle = IntPtr.Zero;
+            bool impersonating = false;
             try
             {
                 if (!OpenProcessToken(procHandle, openTokenAccess, out tokenHandle))
@@ -275,15 +289,20 @@ namespace NvidiaTelemetryReducer
                 if (!ImpersonateLoggedOnUser(dupToken))
                 {
                     error = $"ImpersonateLoggedOnUser({processName}) failed (Win32 {Marshal.GetLastWin32Error()}).";
-                    CloseHandle(dupToken);
-                    dupToken = IntPtr.Zero;
                     return false;
                 }
 
+                impersonating = true;
                 return true;
             }
             finally
             {
+                // Any way out that isn't a successful impersonation (including a throw) drops the duplicated token.
+                if (!impersonating && dupToken != IntPtr.Zero)
+                {
+                    CloseHandle(dupToken);
+                    dupToken = IntPtr.Zero;
+                }
                 if (tokenHandle != IntPtr.Zero) CloseHandle(tokenHandle);
                 CloseHandle(procHandle);
             }
@@ -324,11 +343,12 @@ namespace NvidiaTelemetryReducer
             if (_disposed) return;
             _disposed = true;
 
-            if (_impersonating)
+            if (_revertNeeded)
             {
                 RevertToSelf();
-                _impersonating = false;
+                _revertNeeded = false;
             }
+            _isTrustedInstaller = false;
             if (_tiDupTokenHandle != IntPtr.Zero)
             {
                 CloseHandle(_tiDupTokenHandle);
