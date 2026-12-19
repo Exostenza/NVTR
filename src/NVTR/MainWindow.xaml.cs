@@ -30,6 +30,7 @@ namespace NvidiaTelemetryReducer
         private TargetScope _scope = TargetScope.AfterInstallOnly;
         private PluginCleanupMode _pluginMode = PluginCleanupMode.DisableLoadOnly;
         private bool _isBusy;
+        private bool _restorePointCreated;
         private bool _suppressSettingsSave = true;
         private bool _settingsDirty;
         private readonly bool _initialized;
@@ -508,6 +509,10 @@ namespace NvidiaTelemetryReducer
             BrowsePreInstallButton.IsEnabled = !busy;
             ClearPreInstallButton.IsEnabled = !busy;
             RefreshTargetsButton.IsEnabled = !busy;
+            CreateRestorePointBasicButton.IsEnabled = !busy;
+            CreateRestorePointTasksButton.IsEnabled = !busy;
+            OpenSystemProtectionBasicButton.IsEnabled = !busy;
+            OpenSystemProtectionTasksButton.IsEnabled = !busy;
             EnableAllButton.IsEnabled = !busy;
             DisableAllButton.IsEnabled = !busy;
             ResetDefaultsButton.IsEnabled = !busy;
@@ -651,6 +656,32 @@ namespace NvidiaTelemetryReducer
                 return;
             }
 
+            // Pre-install only edits an extracted folder, a restore point wouldn't cover anything there.
+            if (!_restorePointCreated && _scope != TargetScope.PreInstallOnly)
+            {
+                var ask = MessageBox.Show(this,
+                    "Create a restore point first? (recommended)\n\n" +
+                    "Yes: create one, then run.\nNo: run without one.\nCancel: don't run.",
+                    "System Restore Point",
+                    MessageBoxButton.YesNoCancel,
+                    MessageBoxImage.Question);
+
+                if (ask == MessageBoxResult.Cancel) return;
+                if (ask == MessageBoxResult.Yes)
+                {
+                    var rp = await CreateRestorePointAsync();
+                    if (!rp.Success)
+                    {
+                        var goOn = MessageBox.Show(this,
+                            $"The restore point wasn't created:\n{rp.Message}\n\nRun anyway without one?",
+                            "System Restore Point",
+                            MessageBoxButton.YesNo,
+                            MessageBoxImage.Warning);
+                        if (goOn != MessageBoxResult.Yes) return;
+                    }
+                }
+            }
+
             var options = new RunOptions
             {
                 Scope = _scope,
@@ -758,6 +789,78 @@ namespace NvidiaTelemetryReducer
             if (summary.LiveSystemModified && !summary.ServicesRestarted)
             {
                 await OfferServiceRestartAsync();
+            }
+        }
+
+        private async void CreateRestorePointButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (_isBusy) return;
+            await CreateRestorePointAsync();
+        }
+
+        private async Task<RestorePointResult> CreateRestorePointAsync()
+        {
+            SetRestorePointStatus("Status: Creating restore point via Windows System Restore...", "AccentWarn");
+            SetBusy(true, "Creating system restore point...");
+
+            RestorePointResult result;
+            try
+            {
+                result = await Task.Run(() => RestorePoint.Create(AppendLog));
+            }
+            finally
+            {
+                SetBusy(false, "Restore point step finished.");
+            }
+
+            if (result.Success)
+            {
+                _restorePointCreated = true;
+                SetRestorePointStatus($"Status: {result.Message} (\"{result.Description}\")", "NvGreen");
+                return result;
+            }
+
+            SetRestorePointStatus($"Status: Failed — {result.Message}", "AccentDangerText");
+
+            if (result.ProtectionDisabled)
+            {
+                var open = MessageBox.Show(this,
+                    "System Protection looks turned off for the system drive, so Windows can't create a restore point.\n\n" +
+                    "Open System Protection settings to turn it on?",
+                    "System Protection Is Off",
+                    MessageBoxButton.YesNo,
+                    MessageBoxImage.Warning);
+                if (open == MessageBoxResult.Yes)
+                {
+                    OpenSystemProtection();
+                }
+            }
+
+            return result;
+        }
+
+        private void SetRestorePointStatus(string text, string brushKey)
+        {
+            var brush = (Brush)FindResource(brushKey);
+            foreach (var label in new[] { RestorePointStatusBasicText, RestorePointStatusTasksText })
+            {
+                label.Text = text;
+                label.Foreground = brush;
+            }
+        }
+
+        private void OpenSystemProtectionButton_Click(object sender, RoutedEventArgs e) => OpenSystemProtection();
+
+        private void OpenSystemProtection()
+        {
+            try
+            {
+                RestorePoint.OpenSystemProtectionDialog();
+            }
+            catch (Exception ex)
+            {
+                AppendLog($"[RP] Could not open System Protection settings: {ex.Message}", LogSeverity.Warning);
+                MessageBox.Show(this, ex.Message, "Open System Protection Failed", MessageBoxButton.OK, MessageBoxImage.Error);
             }
         }
 
