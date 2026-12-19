@@ -192,7 +192,10 @@ namespace NvidiaTelemetryReducer
                 EnsureTrustedInstallerServiceRunning();
 
                 // Step 1: Hop to SYSTEM via winlogon.exe and enable SeDebugPrivilege on the SYSTEM token
-                if (!TryImpersonateProcess(findProcess, "winlogon", TOKEN_DUPLICATE | TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY,
+                // Only DUPLICATE|QUERY on winlogon's own token: admins don't get ADJUST_PRIVILEGES on it
+                // (SeDebug opens the process, not the token), so asking for more is Access Denied.
+                // The privilege gets enabled on our duplicate instead, which we fully own.
+                if (!TryImpersonateProcess(findProcess, "winlogon", TOKEN_DUPLICATE | TOKEN_QUERY,
                         enableDebugOnToken: true, out IntPtr sysDupToken, out string sysError))
                 {
                     log($"[TI] Step 1 (SYSTEM) failed: {sysError}", LogSeverity.Warning);

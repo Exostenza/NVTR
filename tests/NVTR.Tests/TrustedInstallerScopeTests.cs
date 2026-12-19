@@ -28,11 +28,35 @@ public sealed class TrustedInstallerScopeTests
 
     private void Log(string message, LogSeverity severity) => _log.Add($"{severity}: {message}");
 
+    // NT SERVICE\TrustedInstaller. The impersonated user is SYSTEM, TI shows up as a group in the token.
+    private const string TrustedInstallerSid = "S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464";
+
     // null means the thread runs as the process token, i.e. no impersonation left behind
     private static string? ThreadImpersonating()
     {
         using var id = WindowsIdentity.GetCurrent(ifImpersonating: true);
         return id?.Name;
+    }
+
+    private void AssertLogged(string fragment) =>
+        Assert.True(_log.Any(l => l.Contains(fragment)), $"Expected '{fragment}' in the log:\n{string.Join("\n", _log)}");
+
+    [AdminFact]
+    public void Enter_actually_reaches_trusted_installer()
+    {
+        try
+        {
+            using var scope = TrustedInstallerScope.TryEnter(Log);
+
+            Assert.True(scope.IsActive, string.Join("\n", _log));
+            using var id = WindowsIdentity.GetCurrent(ifImpersonating: true);
+            Assert.NotNull(id);
+            Assert.Contains(id!.Groups!, g => g.Value == TrustedInstallerSid);
+        }
+        finally
+        {
+            RevertToSelf();
+        }
     }
 
     [AdminFact]
@@ -61,7 +85,7 @@ public sealed class TrustedInstallerScopeTests
 
             using var scope = TrustedInstallerScope.TryEnter(Log, Find);
 
-            Assert.Contains(_log, l => l.Contains("Step 1 succeeded"));
+            AssertLogged("Step 1 succeeded");
             Assert.False(scope.IsActive);
             Assert.Null(ThreadImpersonating());
         }
@@ -82,7 +106,7 @@ public sealed class TrustedInstallerScopeTests
 
             using var scope = TrustedInstallerScope.TryEnter(Log, Find);
 
-            Assert.Contains(_log, l => l.Contains("Step 2 (TrustedInstaller) failed"));
+            AssertLogged("Step 2 (TrustedInstaller) failed");
             Assert.False(scope.IsActive);
             Assert.Null(ThreadImpersonating());
         }
