@@ -76,15 +76,18 @@ namespace NvidiaTelemetryReducer
     }
 
     /// <summary>
-    /// Temporarily impersonates NT SERVICE\TrustedInstaller so files inside
+    /// Temporarily impersonates NT SERVICE\TrustedInstaller using a two-step
+    /// Admin -> SYSTEM (winlogon.exe) -> TrustedInstaller hop so files inside
     /// C:\Windows\System32\DriverStore\FileRepository can be modified or deleted.
     /// </summary>
     internal sealed class TrustedInstallerScope : IDisposable
     {
+        private const uint PROCESS_QUERY_INFORMATION = 0x0400;
         private const uint PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
         private const uint TOKEN_ADJUST_PRIVILEGES = 0x0020;
         private const uint TOKEN_QUERY = 0x0008;
         private const uint TOKEN_DUPLICATE = 0x0002;
+        private const uint TOKEN_IMPERSONATE = 0x0004;
         private const uint MAXIMUM_ALLOWED = 0x02000000;
         private const uint SE_PRIVILEGE_ENABLED = 0x00000002;
         private const int SecurityImpersonation = 2;
@@ -147,9 +150,7 @@ namespace NvidiaTelemetryReducer
         [DllImport("kernel32.dll", SetLastError = true)]
         private static extern bool CloseHandle(IntPtr handle);
 
-        private IntPtr _tiProcessHandle;
-        private IntPtr _tiTokenHandle;
-        private IntPtr _dupTokenHandle;
+        private IntPtr _tiDupTokenHandle;
         private bool _impersonating;
         private bool _disposed;
 
@@ -168,48 +169,33 @@ namespace NvidiaTelemetryReducer
 
             try
             {
-                EnsureTrustedInstallerServiceRunning();
                 EnablePrivilege("SeDebugPrivilege");
+                EnsureTrustedInstallerServiceRunning();
 
-                using var tiProcess = Process.GetProcessesByName("TrustedInstaller").FirstOrDefault();
-                if (tiProcess == null)
+                // Step 1: Hop to SYSTEM via winlogon.exe
+                if (!TryImpersonateProcess("winlogon", out IntPtr sysDupToken, out string sysError))
                 {
-                    log("[TI] TrustedInstaller process could not be located after starting the service.", LogSeverity.Warning);
+                    log($"[TI] {sysError}", LogSeverity.Warning);
                     return scope;
                 }
 
-                scope._tiProcessHandle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, tiProcess.Id);
-                if (scope._tiProcessHandle == IntPtr.Zero)
+                try
                 {
-                    log($"[TI] OpenProcess(TrustedInstaller) failed (Win32 {Marshal.GetLastWin32Error()}).", LogSeverity.Warning);
-                    return scope;
-                }
+                    // Step 2: While running as SYSTEM, grab TrustedInstaller's token
+                    if (!TryImpersonateProcess("TrustedInstaller", out IntPtr tiDupToken, out string tiError))
+                    {
+                        log($"[TI] {tiError}", LogSeverity.Warning);
+                        RevertToSelf();
+                        return scope;
+                    }
 
-                if (!OpenProcessToken(scope._tiProcessHandle, TOKEN_DUPLICATE | TOKEN_QUERY, out scope._tiTokenHandle))
+                    scope._tiDupTokenHandle = tiDupToken;
+                    scope._impersonating = true;
+                }
+                finally
                 {
-                    log($"[TI] OpenProcessToken(TrustedInstaller) failed (Win32 {Marshal.GetLastWin32Error()}).", LogSeverity.Warning);
-                    return scope;
+                    CloseHandle(sysDupToken);
                 }
-
-                if (!DuplicateTokenEx(
-                        scope._tiTokenHandle,
-                        MAXIMUM_ALLOWED,
-                        IntPtr.Zero,
-                        SecurityImpersonation,
-                        TokenImpersonation,
-                        out scope._dupTokenHandle))
-                {
-                    log($"[TI] DuplicateTokenEx failed (Win32 {Marshal.GetLastWin32Error()}).", LogSeverity.Warning);
-                    return scope;
-                }
-
-                if (!ImpersonateLoggedOnUser(scope._dupTokenHandle))
-                {
-                    log($"[TI] ImpersonateLoggedOnUser failed (Win32 {Marshal.GetLastWin32Error()}).", LogSeverity.Warning);
-                    return scope;
-                }
-
-                scope._impersonating = true;
             }
             catch (Exception ex)
             {
@@ -218,6 +204,67 @@ namespace NvidiaTelemetryReducer
             }
 
             return scope;
+        }
+
+        private static bool TryImpersonateProcess(string processName, out IntPtr dupToken, out string error)
+        {
+            dupToken = IntPtr.Zero;
+            error = "";
+
+            using var proc = Process.GetProcessesByName(processName).FirstOrDefault();
+            if (proc == null)
+            {
+                error = $"{processName} process could not be located.";
+                return false;
+            }
+
+            IntPtr procHandle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, proc.Id);
+            if (procHandle == IntPtr.Zero)
+            {
+                procHandle = OpenProcess(PROCESS_QUERY_INFORMATION, false, proc.Id);
+            }
+            if (procHandle == IntPtr.Zero)
+            {
+                error = $"OpenProcess({processName}) failed (Win32 {Marshal.GetLastWin32Error()}).";
+                return false;
+            }
+
+            IntPtr tokenHandle = IntPtr.Zero;
+            try
+            {
+                if (!OpenProcessToken(procHandle, TOKEN_DUPLICATE | TOKEN_QUERY, out tokenHandle))
+                {
+                    error = $"OpenProcessToken({processName}) failed (Win32 {Marshal.GetLastWin32Error()}).";
+                    return false;
+                }
+
+                if (!DuplicateTokenEx(
+                        tokenHandle,
+                        MAXIMUM_ALLOWED,
+                        IntPtr.Zero,
+                        SecurityImpersonation,
+                        TokenImpersonation,
+                        out dupToken))
+                {
+                    error = $"DuplicateTokenEx({processName}) failed (Win32 {Marshal.GetLastWin32Error()}).";
+                    return false;
+                }
+
+                if (!ImpersonateLoggedOnUser(dupToken))
+                {
+                    error = $"ImpersonateLoggedOnUser({processName}) failed (Win32 {Marshal.GetLastWin32Error()}).";
+                    CloseHandle(dupToken);
+                    dupToken = IntPtr.Zero;
+                    return false;
+                }
+
+                return true;
+            }
+            finally
+            {
+                if (tokenHandle != IntPtr.Zero) CloseHandle(tokenHandle);
+                CloseHandle(procHandle);
+            }
         }
 
         private static void EnsureTrustedInstallerServiceRunning()
@@ -273,20 +320,10 @@ namespace NvidiaTelemetryReducer
                 RevertToSelf();
                 _impersonating = false;
             }
-            if (_dupTokenHandle != IntPtr.Zero)
+            if (_tiDupTokenHandle != IntPtr.Zero)
             {
-                CloseHandle(_dupTokenHandle);
-                _dupTokenHandle = IntPtr.Zero;
-            }
-            if (_tiTokenHandle != IntPtr.Zero)
-            {
-                CloseHandle(_tiTokenHandle);
-                _tiTokenHandle = IntPtr.Zero;
-            }
-            if (_tiProcessHandle != IntPtr.Zero)
-            {
-                CloseHandle(_tiProcessHandle);
-                _tiProcessHandle = IntPtr.Zero;
+                CloseHandle(_tiDupTokenHandle);
+                _tiDupTokenHandle = IntPtr.Zero;
             }
         }
     }
