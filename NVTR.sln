@@ -9,6 +9,10 @@ Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "NVTR", "NVTR", "{F65C84AF-0
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "NvidiaTelemetryReducer", "src\NVTR\NvidiaTelemetryReducer.csproj", "{8D19139D-B58C-4182-8ECF-0CD1CF1F76A5}"
 EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "tests", "tests", "{0AB3BF05-4346-4AA6-1389-037BE0695223}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "NVTR.Tests", "tests\NVTR.Tests\NVTR.Tests.csproj", "{8B73CF91-3513-4D4A-9026-9C2BBA7A6B32}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -31,6 +35,18 @@ Global
 		{8D19139D-B58C-4182-8ECF-0CD1CF1F76A5}.Release|x64.Build.0 = Release|Any CPU
 		{8D19139D-B58C-4182-8ECF-0CD1CF1F76A5}.Release|x86.ActiveCfg = Release|Any CPU
 		{8D19139D-B58C-4182-8ECF-0CD1CF1F76A5}.Release|x86.Build.0 = Release|Any CPU
+		{8B73CF91-3513-4D4A-9026-9C2BBA7A6B32}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{8B73CF91-3513-4D4A-9026-9C2BBA7A6B32}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{8B73CF91-3513-4D4A-9026-9C2BBA7A6B32}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{8B73CF91-3513-4D4A-9026-9C2BBA7A6B32}.Debug|x64.Build.0 = Debug|Any CPU
+		{8B73CF91-3513-4D4A-9026-9C2BBA7A6B32}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{8B73CF91-3513-4D4A-9026-9C2BBA7A6B32}.Debug|x86.Build.0 = Debug|Any CPU
+		{8B73CF91-3513-4D4A-9026-9C2BBA7A6B32}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{8B73CF91-3513-4D4A-9026-9C2BBA7A6B32}.Release|Any CPU.Build.0 = Release|Any CPU
+		{8B73CF91-3513-4D4A-9026-9C2BBA7A6B32}.Release|x64.ActiveCfg = Release|Any CPU
+		{8B73CF91-3513-4D4A-9026-9C2BBA7A6B32}.Release|x64.Build.0 = Release|Any CPU
+		{8B73CF91-3513-4D4A-9026-9C2BBA7A6B32}.Release|x86.ActiveCfg = Release|Any CPU
+		{8B73CF91-3513-4D4A-9026-9C2BBA7A6B32}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
@@ -38,5 +54,6 @@ Global
 	GlobalSection(NestedProjects) = preSolution
 		{F65C84AF-0B0C-0546-8FBF-19B545261CD3} = {827E0CD3-B72D-47B6-A68D-7590B98EB39B}
 		{8D19139D-B58C-4182-8ECF-0CD1CF1F76A5} = {F65C84AF-0B0C-0546-8FBF-19B545261CD3}
+		{8B73CF91-3513-4D4A-9026-9C2BBA7A6B32} = {0AB3BF05-4346-4AA6-1389-037BE0695223}
 	EndGlobalSection
 EndGlobal
