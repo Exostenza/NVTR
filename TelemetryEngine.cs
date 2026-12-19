@@ -87,7 +87,6 @@ namespace NvidiaTelemetryReducer
         private const uint TOKEN_ADJUST_PRIVILEGES = 0x0020;
         private const uint TOKEN_QUERY = 0x0008;
         private const uint TOKEN_DUPLICATE = 0x0002;
-        private const uint TOKEN_IMPERSONATE = 0x0004;
         private const uint MAXIMUM_ALLOWED = 0x02000000;
         private const uint SE_PRIVILEGE_ENABLED = 0x00000002;
         private const int SecurityImpersonation = 2;
@@ -169,22 +168,34 @@ namespace NvidiaTelemetryReducer
 
             try
             {
-                EnablePrivilege("SeDebugPrivilege");
+                using (var current = Process.GetCurrentProcess())
+                {
+                    if (OpenProcessToken(current.Handle, TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY, out IntPtr procToken))
+                    {
+                        try { EnablePrivilegeOnToken(procToken, "SeDebugPrivilege"); }
+                        finally { CloseHandle(procToken); }
+                    }
+                }
+
                 EnsureTrustedInstallerServiceRunning();
 
-                // Step 1: Hop to SYSTEM via winlogon.exe
-                if (!TryImpersonateProcess("winlogon", out IntPtr sysDupToken, out string sysError))
+                // Step 1: Hop to SYSTEM via winlogon.exe and enable SeDebugPrivilege on the SYSTEM token
+                if (!TryImpersonateProcess("winlogon", TOKEN_DUPLICATE | TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY,
+                        enableDebugOnToken: true, out IntPtr sysDupToken, out string sysError))
                 {
-                    log($"[TI] {sysError}", LogSeverity.Warning);
+                    log($"[TI] Step 1 (SYSTEM) failed: {sysError}", LogSeverity.Warning);
                     return scope;
                 }
 
+                log("[TI] Step 1 succeeded (impersonating SYSTEM via winlogon).", LogSeverity.Info);
+
                 try
                 {
-                    // Step 2: While running as SYSTEM, grab TrustedInstaller's token
-                    if (!TryImpersonateProcess("TrustedInstaller", out IntPtr tiDupToken, out string tiError))
+                    // Step 2: While running as SYSTEM with SeDebugPrivilege, duplicate TrustedInstaller with minimal rights
+                    if (!TryImpersonateProcess("TrustedInstaller", TOKEN_DUPLICATE,
+                            enableDebugOnToken: false, out IntPtr tiDupToken, out string tiError))
                     {
-                        log($"[TI] {tiError}", LogSeverity.Warning);
+                        log($"[TI] Step 2 (TrustedInstaller) failed: {tiError}", LogSeverity.Warning);
                         RevertToSelf();
                         return scope;
                     }
@@ -206,7 +217,12 @@ namespace NvidiaTelemetryReducer
             return scope;
         }
 
-        private static bool TryImpersonateProcess(string processName, out IntPtr dupToken, out string error)
+        private static bool TryImpersonateProcess(
+            string processName,
+            uint openTokenAccess,
+            bool enableDebugOnToken,
+            out IntPtr dupToken,
+            out string error)
         {
             dupToken = IntPtr.Zero;
             error = "";
@@ -232,7 +248,7 @@ namespace NvidiaTelemetryReducer
             IntPtr tokenHandle = IntPtr.Zero;
             try
             {
-                if (!OpenProcessToken(procHandle, TOKEN_DUPLICATE | TOKEN_QUERY, out tokenHandle))
+                if (!OpenProcessToken(procHandle, openTokenAccess, out tokenHandle))
                 {
                     error = $"OpenProcessToken({processName}) failed (Win32 {Marshal.GetLastWin32Error()}).";
                     return false;
@@ -248,6 +264,11 @@ namespace NvidiaTelemetryReducer
                 {
                     error = $"DuplicateTokenEx({processName}) failed (Win32 {Marshal.GetLastWin32Error()}).";
                     return false;
+                }
+
+                if (enableDebugOnToken)
+                {
+                    EnablePrivilegeOnToken(dupToken, "SeDebugPrivilege");
                 }
 
                 if (!ImpersonateLoggedOnUser(dupToken))
@@ -280,33 +301,20 @@ namespace NvidiaTelemetryReducer
             }
         }
 
-        private static void EnablePrivilege(string privilegeName)
+        private static void EnablePrivilegeOnToken(IntPtr token, string privilegeName)
         {
-            using var current = Process.GetCurrentProcess();
-            if (!OpenProcessToken(current.Handle, TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY, out IntPtr token))
+            if (LookupPrivilegeValue(null, privilegeName, out LUID luid))
             {
-                return;
-            }
-
-            try
-            {
-                if (LookupPrivilegeValue(null, privilegeName, out LUID luid))
+                var tp = new TOKEN_PRIVILEGES
                 {
-                    var tp = new TOKEN_PRIVILEGES
+                    PrivilegeCount = 1,
+                    Privileges = new LUID_AND_ATTRIBUTES
                     {
-                        PrivilegeCount = 1,
-                        Privileges = new LUID_AND_ATTRIBUTES
-                        {
-                            Luid = luid,
-                            Attributes = SE_PRIVILEGE_ENABLED
-                        }
-                    };
-                    AdjustTokenPrivileges(token, false, ref tp, 0, IntPtr.Zero, IntPtr.Zero);
-                }
-            }
-            finally
-            {
-                CloseHandle(token);
+                        Luid = luid,
+                        Attributes = SE_PRIVILEGE_ENABLED
+                    }
+                };
+                AdjustTokenPrivileges(token, false, ref tp, 0, IntPtr.Zero, IntPtr.Zero);
             }
         }
 
