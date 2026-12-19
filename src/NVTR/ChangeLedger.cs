@@ -10,8 +10,8 @@ using Microsoft.Win32;
 
 namespace NvidiaTelemetryReducer
 {
-    // ChangeKind, TrackedChange, ChangeLedger and UndoSummary are copied as-is from the first version
-    // so changes.json files it wrote still load. Don't rename or reorder anything here.
+    // ChangeKind, TrackedChange and ChangeLedger are copied as-is from the first version
+    // so changes.json files it wrote still load. Don't rename or reorder anything in them.
     internal enum ChangeKind
     {
         FileModified,
@@ -58,6 +58,7 @@ namespace NvidiaTelemetryReducer
         public List<TrackedChange> Changes { get; set; } = new();
     }
 
+    // Not stored in the ledger, so adding to it is fine.
     internal sealed class UndoSummary
     {
         public int Restored { get; set; }
@@ -65,6 +66,7 @@ namespace NvidiaTelemetryReducer
         public int SkippedExternal { get; set; }
         public int Failed { get; set; }
         public bool LiveSystemModified { get; set; }
+        public bool ServicesRestarted { get; set; }
     }
 
     internal sealed class LedgerStore
