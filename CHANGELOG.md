@@ -1,0 +1,33 @@
+# Changelog
+
+## [0.0.5] - Unreleased
+
+A cleanup release: no new tasks. It brings back the safety features from the first version and fixes what was broken.
+
+### Fixed
+
+- **TrustedInstaller elevation actually works now.** In 0.0.3 and 0.0.4 it failed with Access Denied every time, so files under `DriverStore\FileRepository` were written with plain admin rights and most likely weren't changed at all. If you ran 0.0.4, run 0.0.5 again to apply those changes.
+- NVIDIA services could be left stopped after a run (opening the Targets page during a run, or a service that was slow to stop). They're always started again now, and if that fails you get the restart prompt.
+- The Windows version in the log and in Report Issue said "Windows 10" on Windows 11.
+
+### Restored from the first version
+
+- **Undo All Tracked Changes** (Activity Log page). Every change NVTR makes is recorded again in `changes.json`, with a backup and a hash. Undo puts things back newest first, and only if they're still exactly how NVTR left them. Anything a new driver or a manual edit changed since is skipped, never overwritten.
+- **System restore point.** There's a button on the Basic and Tasks pages, and NVTR offers to make one before a run.
+- **Startup diagnostics** at the top of `nvtr.log`: version, Windows build, driver version and how many changes are pending undo.
+
+### Changed
+
+- **Backups moved out of `%TEMP%`**, where Windows cleanup could delete them, to `%LocalAppData%\NvidiaTelemetryReducer\backups`. Backups from 0.0.3 and 0.0.4 are copied there on first launch, and the old folder is left as it was. Undo can't cover those older runs because they weren't recorded, but the original files are in that folder.
+- The project moved to https://github.com/NVTR-Dev/NVTR. Developed by Exostenza and Brian (indep-arg); technical information by m_w_h.
+
+### Security
+
+- `reg.exe` and `explorer.exe` are started by full path, so an exe with the same name sitting next to NVTR can't run with admin rights.
+- NVTR no longer follows junctions or symlinks out of folders any user can write to.
+- Undo checks every entry in `changes.json` before acting on it, so an edited ledger can't make NVTR overwrite files outside NVIDIA's folders.
+
+### Requirements
+
+- Windows 10/11 x64, run as Administrator.
+- [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0) (x64), same as before.
