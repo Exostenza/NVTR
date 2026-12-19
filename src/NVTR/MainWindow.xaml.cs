@@ -124,6 +124,26 @@ namespace NvidiaTelemetryReducer
             {
                 AppendLog($"Initialized default settings ({TelemetryEngine.AppVersion}; Task #6 Default: ON, DisableLoadOnly).", LogSeverity.Info);
             }
+
+            MigrateLegacyBackups();
+        }
+
+        private void MigrateLegacyBackups()
+        {
+            try
+            {
+                int copied = DataPaths.MigrateLegacyTempBackups();
+                if (copied > 0)
+                {
+                    AppendLog($"[INFO] Copied {copied} backup session(s) from an older NVTR version to {DataPaths.BackupRoot}. " +
+                              "These runs can't be undone automatically, but the original files are in that folder.", LogSeverity.Info);
+                }
+            }
+            catch (Exception ex)
+            {
+                // Old backups stay where they are, so a failed copy loses nothing. It just retries next launch.
+                AppendLog($"[WARN] Could not copy old backups from {DataPaths.LegacyTempBackupRoot}: {ex.Message}", LogSeverity.Warning);
+            }
         }
 
         protected override void OnSourceInitialized(EventArgs e)

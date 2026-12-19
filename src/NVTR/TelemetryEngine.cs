@@ -376,7 +376,7 @@ namespace NvidiaTelemetryReducer
 
         public TelemetryEngine()
         {
-            BackupRoot = Path.Combine(Path.GetTempPath(), "NvidiaLogReducer_Backup");
+            BackupRoot = DataPaths.BackupRoot;
             SessionBackup = Path.Combine(BackupRoot, SessionId);
         }
 
@@ -390,15 +390,7 @@ namespace NvidiaTelemetryReducer
             return _allServices;
         }
 
-        public static string GetAppDataDir()
-        {
-            string localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-            if (string.IsNullOrWhiteSpace(localAppData))
-            {
-                localAppData = AppContext.BaseDirectory;
-            }
-            return Path.Combine(localAppData, "NvidiaTelemetryReducer");
-        }
+        public static string GetAppDataDir() => DataPaths.DataRoot;
 
         public static string GetSettingsFilePath() => Path.Combine(GetAppDataDir(), "settings.json");
 

@@ -12,6 +12,14 @@ namespace NvidiaTelemetryReducer
     {
         private void Application_Startup(object sender, StartupEventArgs e)
         {
+            // Has to be first: the log, settings and MainWindow's engine field all read these paths.
+            string localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            if (string.IsNullOrWhiteSpace(localAppData))
+            {
+                localAppData = AppContext.BaseDirectory;
+            }
+            DataPaths.Initialize(localAppData, Path.GetTempPath());
+
             DispatcherUnhandledException += OnDispatcherUnhandledException;
             AppDomain.CurrentDomain.UnhandledException += OnCurrentDomainUnhandledException;
             TaskScheduler.UnobservedTaskException += OnUnobservedTaskException;
