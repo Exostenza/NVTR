@@ -1418,7 +1418,9 @@ namespace NvidiaTelemetryReducer
 
             var psi = new ProcessStartInfo
             {
-                FileName = "reg.exe",
+                // Full path on purpose: a bare "reg.exe" is looked up next to our exe first (Downloads, usually),
+                // and we're elevated, so a planted reg.exe there would run as admin.
+                FileName = Path.Combine(Environment.SystemDirectory, "reg.exe"),
                 Arguments = $"export \"HKEY_LOCAL_MACHINE\\{normalized}\" \"{dest}\" /y",
                 UseShellExecute = false,
                 CreateNoWindow = true,
