@@ -363,8 +363,10 @@ namespace NvidiaTelemetryReducer
     internal sealed class TelemetryEngine
     {
         public const string AppName = "NVTR Exostenza Edition™";
-        public const string AppVersion = "v0.0.4";
-        public const string GitHubUrl = "https://github.com/Exostenza/NVTR";
+        public const string AppVersion = "v0.0.5";
+        public const string GitHubUrl = "https://github.com/NVTR-Dev/NVTR";
+        public const string Developers = "Exostenza and Brian (indep-arg)";
+        public const string InfoCredit = "m_w_h";
         public const string Guru3DUrl = "https://forums.guru3d.com/threads/nvidia-telemetry-logging-reducer.462827/";
         public const string SourceCreditUrl = "https://old.reddit.com/r/nvidia/comments/1ya4riv/game_ready_studio_driver_62147_faqdiscussion/19u49wxxko6w2/";
 

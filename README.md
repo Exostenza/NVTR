@@ -1,4 +1,4 @@
-# NVTR EXOSTENZA EDITION™ (v0.0.4) — User Guide & Features Overview
+# NVTR EXOSTENZA EDITION™ (v0.0.5) — User Guide & Features Overview
 
 ## 1. Quick start (Basic Mode)
 
@@ -66,7 +66,7 @@
   Replaces `prod.otel.kaizen.nvidia.com` with `0.0.0.0` in `NvTelemetry.json`.
   Does not alter `ops-gx.nvidia.com`. No re-signing required.
 
-## 4. Service handling & TrustedInstaller (v0.0.4)
+## 4. Service handling & TrustedInstaller (v0.0.5)
 
 - **Native Service Control:** NVIDIA service status checks and start/stop/restart
   operations use .NET ServiceController directly instead of calling `sc.exe`.
@@ -98,12 +98,12 @@ Open "Activity Log" and click "Report Issue...". Enter an optional summary
 and repro steps, leave "Scrub Windows username from file paths" checked if
 sharing publicly, and save the generated .txt report. Submit it on:
 
-- GitHub: https://github.com/Exostenza/NVTR
+- GitHub: https://github.com/NVTR-Dev/NVTR
 - Guru3D: https://forums.guru3d.com/threads/nvidia-telemetry-logging-reducer.462827/
 
 ## 7. Attribution & disclaimer
 
-Developer: Exostenza | Technical documentation: m_w_h
+Developed by Exostenza and Brian (indep-arg) | Technical information: m_w_h
 
 Original source: https://old.reddit.com/r/nvidia/comments/1ya4riv/game_ready_studio_driver_62147_faqdiscussion/19u49wxxko6w2/
 
