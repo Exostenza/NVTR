@@ -401,19 +401,48 @@ namespace NvidiaTelemetryReducer
         private PluginCleanupMode _activePluginMode = PluginCleanupMode.DisableLoadOnly;
         private string _activeTaskId = "";
 
+        // The -r -l N -p edit in Watchdog\Session Parameters (and the same line in the .INF). Undo checks forged
+        // ledger entries against this exact rule, so both have to use the same one.
+        internal const string WatchdogLogLevelPattern = @"(-r\s+-l\s+)[1-6](\s+-p)";
+        internal const string WatchdogLogLevelReplacement = "${1}0${2}";
+
         private readonly Func<Action<string, LogSeverity>, ITrustedInstallerScope> _enterTrustedInstaller;
+        private readonly Func<UndoTargets> _undoTargets;
 
         public TelemetryEngine() : this(DataPaths.BackupRoot, new LedgerStore(DataPaths.LedgerPath)) { }
 
         internal TelemetryEngine(
             string backupRoot,
             LedgerStore ledger,
-            Func<Action<string, LogSeverity>, ITrustedInstallerScope>? enterTrustedInstaller = null)
+            Func<Action<string, LogSeverity>, ITrustedInstallerScope>? enterTrustedInstaller = null,
+            Func<UndoTargets>? undoTargets = null)
         {
             BackupRoot = backupRoot;
             SessionBackup = Path.Combine(BackupRoot, SessionId);
             Ledger = ledger;
             _enterTrustedInstaller = enterTrustedInstaller ?? TrustedInstallerScope.TryEnter;
+            _undoTargets = undoTargets ?? DefaultUndoTargets;
+        }
+
+        private UndoTargets DefaultUndoTargets()
+        {
+            // Static NVIDIA folders whether they exist right now or not (undo may need to recreate a deleted file),
+            // plus the DriverStore packages that are NVIDIA display drivers today.
+            var live = NvidiaStaticDirs()
+                .Concat(GetAfterInstallRoots().Where(IsDriverStorePath))
+                .Where(p => !string.IsNullOrWhiteSpace(p))
+                .Select(Path.GetFullPath)
+                .ToList();
+
+            var protectedRoots = new[]
+            {
+                Environment.SpecialFolder.Windows,
+                Environment.SpecialFolder.ProgramFiles,
+                Environment.SpecialFolder.ProgramFilesX86,
+                Environment.SpecialFolder.CommonApplicationData
+            }.Select(Environment.GetFolderPath).Where(p => !string.IsNullOrWhiteSpace(p)).ToList();
+
+            return new UndoTargets(Path.GetFullPath(BackupRoot), live, protectedRoots);
         }
 
         // Every caller gets its own controllers and disposes them. These used to live in one static array that
@@ -993,17 +1022,14 @@ namespace NvidiaTelemetryReducer
             return full.Contains(@"\System32\DriverStore\FileRepository\", StringComparison.OrdinalIgnoreCase);
         }
 
-        public static List<string> GetAfterInstallRoots()
+        private static string[] NvidiaStaticDirs()
         {
-            var roots = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-
             string programData = Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData);
             string localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
             string programFilesX86 = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86);
             string programFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
-            string windowsDir = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
 
-            string[] staticDirs =
+            return new[]
             {
                 Path.Combine(programData, "NVIDIA Corporation"),
                 Path.Combine(programData, "NVIDIA"),
@@ -1012,8 +1038,15 @@ namespace NvidiaTelemetryReducer
                 Path.Combine(programFilesX86, "NVIDIA Corporation"),
                 Path.Combine(programFiles, "NVIDIA Corporation")
             };
+        }
 
-            foreach (string dir in staticDirs)
+        public static List<string> GetAfterInstallRoots()
+        {
+            var roots = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            string windowsDir = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
+
+            foreach (string dir in NvidiaStaticDirs())
             {
                 // The LocalAppData ones are user-writable. EnumerateFilesSafe already skips junctions below a root,
                 // but a root that is itself a junction would send our elevated writes wherever it points.
@@ -1635,17 +1668,18 @@ namespace NvidiaTelemetryReducer
 
             log($"[UNDO] Rolling back {pending.Count} tracked change(s), newest first...", LogSeverity.Header);
 
+            var targets = _undoTargets();
             foreach (var entry in pending)
             {
                 try
                 {
                     if (entry.Kind is ChangeKind.FileModified or ChangeKind.FileDeleted)
                     {
-                        UndoFileEntry(entry, summary, log);
+                        UndoFileEntry(entry, targets, summary, log);
                     }
                     else if (entry.Kind == ChangeKind.RegistryValueSet)
                     {
-                        UndoRegistryEntry(entry, summary, log);
+                        UndoRegistryEntry(entry, targets, summary, log);
                     }
                 }
                 catch (Exception ex)
@@ -1660,7 +1694,7 @@ namespace NvidiaTelemetryReducer
             return summary;
         }
 
-        private void UndoFileEntry(TrackedChange entry, UndoSummary summary, Action<string, LogSeverity> log)
+        private void UndoFileEntry(TrackedChange entry, UndoTargets targets, UndoSummary summary, Action<string, LogSeverity> log)
         {
             string target = entry.TargetPath ?? "";
             string backup = entry.BackupPath ?? "";
@@ -1693,6 +1727,10 @@ namespace NvidiaTelemetryReducer
                         LogSeverity.Warning);
                     return;
             }
+
+            // Only checked here, right before writing: an old entry for a driver package that's gone is a normal
+            // skip above, not a forged ledger.
+            if (Refused(entry, targets, summary, log)) return;
 
             if (IsDriverStorePath(target))
             {
@@ -1727,6 +1765,17 @@ namespace NvidiaTelemetryReducer
             log($"[UNDO] #{entry.Sequence} restored '{target}' (session {entry.SessionId}).", LogSeverity.Success);
         }
 
+        private static bool Refused(TrackedChange entry, UndoTargets targets, UndoSummary summary, Action<string, LogSeverity> log)
+        {
+            string? why = UndoPlanner.WhyRefused(entry, targets);
+            if (why == null) return false;
+
+            summary.Failed++;
+            log($"[UNDO] [ERROR] #{entry.Sequence} refused: {why}. NVTR wouldn't have written this, " +
+                "so changes.json may have been edited by something else. Left as is.", LogSeverity.Error);
+            return true;
+        }
+
         private static void RestoreFromBackup(TrackedChange entry, string target, string backup)
         {
             if (File.Exists(target))
@@ -1750,7 +1799,7 @@ namespace NvidiaTelemetryReducer
             }
         }
 
-        private void UndoRegistryEntry(TrackedChange entry, UndoSummary summary, Action<string, LogSeverity> log)
+        private void UndoRegistryEntry(TrackedChange entry, UndoTargets targets, UndoSummary summary, Action<string, LogSeverity> log)
         {
             string subKeyPath = entry.RegistrySubKey ?? "";
             string valueName = entry.RegistryValueName ?? "";
@@ -1778,7 +1827,7 @@ namespace NvidiaTelemetryReducer
             switch (UndoPlanner.ForRegistry(entry, currentKind, currentData))
             {
                 case UndoAction.AlreadyOriginal:
-                    if (entry.KeyCreated) TryDeleteEmptySubKey(subKeyPath, log);
+                    if (entry.KeyCreated && UndoPlanner.WhyRefused(entry, targets) == null) TryDeleteEmptySubKey(subKeyPath, log);
                     Ledger.MarkReverted(entry.Sequence, "Already matched original registry state.");
                     summary.AlreadyOriginal++;
                     log($"[UNDO] #{entry.Sequence} already original: {where}", LogSeverity.Info);
@@ -1790,6 +1839,8 @@ namespace NvidiaTelemetryReducer
                         $"(now {currentKind ?? "<absent>"}:{currentData}, NVTR wrote {entry.NewValueKind}:{entry.NewValueData}).", LogSeverity.Warning);
                     return;
             }
+
+            if (Refused(entry, targets, summary, log)) return;
 
             using (var key = Registry.LocalMachine.OpenSubKey(subKeyPath, writable: true))
             {
@@ -2126,7 +2177,7 @@ namespace NvidiaTelemetryReducer
                         "${1}0",
                         RegexOptions.IgnoreCase);
 
-                    outTxt = Regex.Replace(outTxt, @"(-r\s+-l\s+)[1-6](\s+-p)", "${1}0${2}");
+                    outTxt = Regex.Replace(outTxt, WatchdogLogLevelPattern, WatchdogLogLevelReplacement);
 
                     outTxt = rxLogFile.Replace(outTxt, m =>
                     {
@@ -2231,7 +2282,7 @@ namespace NvidiaTelemetryReducer
 
             if (currentParams != null)
             {
-                string updatedParams = Regex.Replace(currentParams, @"(-r\s+-l\s+)[1-6](\s+-p)", "${1}0${2}");
+                string updatedParams = Regex.Replace(currentParams, WatchdogLogLevelPattern, WatchdogLogLevelReplacement);
                 if (!string.Equals(currentParams, updatedParams, StringComparison.Ordinal))
                 {
                     SetTrackedRegistryValue(sessionSubKey, "Parameters", updatedParams, paramKind, log);
