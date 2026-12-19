@@ -19,8 +19,4 @@
   <ItemGroup>
     <PackageReference Include="System.ServiceProcess.ServiceController" Version="10.0.0" />
   </ItemGroup>
-
-  <ItemGroup>
-    <Resource Include="Assets\nvtr_logo.jpg" />
-  </ItemGroup>
 </Project>
