@@ -642,7 +642,7 @@ namespace NvidiaTelemetryReducer
                 RefreshTargetsView();
             }
 
-            if (summary != null && summary.LiveSystemModified)
+            if (summary != null && summary.LiveSystemModified && !summary.ServicesRestarted)
             {
                 RestartBannerBorder.Visibility = Visibility.Visible;
                 var result = MessageBox.Show(this,
@@ -693,12 +693,12 @@ namespace NvidiaTelemetryReducer
             string appStatus = TelemetryEngine.GetServiceStatus("NvContainerLocalSystem");
 
             ServiceDisplayStatusText.Text = dispStatus;
-            ServiceDisplayStatusText.Foreground = dispStatus == "RUNNING"
+            ServiceDisplayStatusText.Foreground = string.Equals(dispStatus, "Running", StringComparison.OrdinalIgnoreCase)
                 ? (Brush)FindResource("NvGreen")
                 : (Brush)FindResource("TextSecondary");
 
             ServiceAppStatusText.Text = appStatus;
-            ServiceAppStatusText.Foreground = appStatus == "RUNNING"
+            ServiceAppStatusText.Foreground = string.Equals(appStatus, "Running", StringComparison.OrdinalIgnoreCase)
                 ? (Brush)FindResource("NvGreen")
                 : (Brush)FindResource("TextSecondary");
 

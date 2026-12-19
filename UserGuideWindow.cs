@@ -1,10 +1,12 @@
 // Developer: Exostenza | Technical information supplied by: m_w_h
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Documents;
 using System.Windows.Interop;
 using System.Windows.Media;
 using Microsoft.Win32;
@@ -15,68 +17,93 @@ namespace NvidiaTelemetryReducer
     {
         // Replace this text verbatim if embedding an updated external USER_GUIDE.txt.
         public const string UserGuideText = """
-NVTR EXOSTENZA EDITION™ (v0.0.3) — USER GUIDE & FEATURES OVERVIEW
-================================================================================
+NVTR EXOSTENZA EDITION™ (v0.0.4) — USER GUIDE & FEATURES OVERVIEW
+
+---------------------------
 
 1. QUICK START (BASIC MODE)
----------------------------
-1. Launch as Administrator (required for live-system changes).
-2. Stay on "Basic Mode" (the top tab on the left).
-3. Click "Enable Basic Settings".
+
+- Launch as Administrator (required for live-system changes).
+- Stay on "Basic Mode" (the top tab on the left).
+- Click "Enable Basic Settings".
    This selects After-Install Only, saves the 7 safest defaults, backs up
-   every modified file and registry key first, runs them, and prompts to
-   restart NVIDIA services when done.
+   every modified file and registry key first, stops running NVIDIA services
+   (which can lock files), applies changes (temporarily elevating to
+   TrustedInstaller rights when modifying DriverStore\FileRepository), and
+   restarts those NVIDIA services automatically when done.
+   
+----------------------------
 
 2. TARGET SCOPES (TASKS TAB)
-----------------------------
+
 - After-Install Only (Live System): Patches installed NVIDIA files/registry.
 - Pre-Install Only (Extracted Installer): Patches an extracted driver/app
   folder (e.g., extracted with 7-Zip) before installation.
 - Both: Runs against the extracted folder and the live system together.
 
-3. TASK REFERENCE (DEFAULTS: 7 OF 10 ON)
 ----------------------------------------
+
+3. TASK REFERENCE (DEFAULTS: 7 OF 10 ON)
+
 Logging Configuration (PRE/POST)
-  #1 CONF Files (Default: ON)
+-  #1 CONF Files (Default: ON)
      Replaces "LogLevel": 1-6 with 0 in NVIDIA .CONF files.
-  #2 JSON Files (Default: ON)
+-  #2 JSON Files (Default: ON)
      Inserts "logLevel": 0 after "logSizeLimit" when missing in the same
      object, and replaces "LogLevel"/"logLevel": 1-6 with 0.
-  #3 NVI Installer Files (Default: ON)
+-  #3 NVI Installer Files (Default: ON)
      Replaces "LogLevel" value="1-6" with "0" (preserves UTF-16/UTF-8).
-  #4 Display.NvContainer arguments.txt (Default: ON, Admin)
-     Replaces multiline -l <1-6> entries with -l 0 (CRLF-safe).
+-  #4 Display.NvContainer arguments.txt (Default: ON, Admin)
+     Replaces multiline -l <1-6> entries with -l 0 (CRLF-safe). When
+     targeting DriverStore\FileRepository, temporarily elevates to
+     TrustedInstaller rights to avoid Access Denied errors.
 
 Component Removal, Plugins & Post-Install Registry (POST-ONLY, Admin)
-  #5 NVIDIA App AI Server / MCP (Default: OFF)
+-  #5 NVIDIA App AI Server / MCP (Default: OFF)
      Removes Plugins\aiuser\McpServerPlugin.dll and McpServer\NvAppMcpServer.exe
      (backed up before deletion).
-  #6 Optional Driver Telemetry Plugins (Default: ON — DisableLoad mode)
+-  #6 Optional Driver Telemetry Plugins (Default: ON — DisableLoad mode)
      Targets _NvGSTPlugin, _NvTopps, and _DisplayDriverRAS. Leaves
      _NvMsgBusBroadcast.dll and NvProfileUpdaterPlugin.dll intact.
      Modes: DisableLoad Registry (default, reversible, no DLL deletion),
      Delete Optional DLLs, or Both.
-  #9 Post-Install Registry LogLevel (Default: ON)
+-  #9 Post-Install Registry LogLevel (Default: ON)
      Sets LogLevel=0 under NvcDispCorePlugin and Watchdog, and updates
      Watchdog\Session Parameters (-r -l # -p -> -r -l 0 -p). Avoids editing
      signed .INF files.
 
 Pre-Install .INF Patching (PRE-ONLY — RE-SIGN REQUIRED)
-  #7 INF Logging & Watchdog Patch (Default: OFF)
+-  #7 INF Logging & Watchdog Patch (Default: OFF)
      Sets LogLevel DWORD to 0x00000000, inserts missing LogLevel lines after
      LogFile entries, and patches -r -l # -p to 0. Requires re-signing
      NV_DISP.CAT before installing.
-  #8 INF Inert Flags (Default: OFF)
+-  #8 INF Inert Flags (Default: OFF)
      Sets NvSupportNvtopps=0 and NvSupportTelemetry=0 (noted as appearing
      inert). Requires re-signing NV_DISP.CAT.
 
 Network Telemetry Endpoint (PRE/POST, Admin)
-  #10 NvTelemetry.json Endpoint Override (Default: ON)
+-  #10 NvTelemetry.json Endpoint Override (Default: ON)
       Replaces prod.otel.kaizen.nvidia.com with 0.0.0.0 in NvTelemetry.json.
       Does not alter ops-gx.nvidia.com. No re-signing required.
 
-4. SAVED SETTINGS, BACKUPS & LOGS
 ---------------------------------
+
+4. SERVICE HANDLING & TRUSTEDINSTALLER (v0.0.4)
+
+- Native Service Control: NVIDIA service status checks and start/stop/restart
+  operations use .NET ServiceController directly instead of calling sc.exe.
+- Automatic Stop & Restart: Running NVIDIA services (NVDisplay.ContainerLocalSystem
+  and NvContainerLocalSystem) can lock files, so they are automatically stopped
+  before live-system tasks run and started again afterward.
+- TrustedInstaller Elevation: Files under C:\Windows\System32\DriverStore\FileRepository
+  are owned by NT SERVICE\TrustedInstaller and cannot be modified with Admin rights
+  alone. NVTR temporarily impersonates TrustedInstaller only for writes/deletes
+  under that path and reverts immediately afterward.
+	  
+---------------------------------
+
+5. SAVED SETTINGS, BACKUPS & LOGS
+
 - Settings file:   %LocalAppData%\NvidiaTelemetryReducer\settings.json
   Every toggle, scope, Task #6 mode, and pre-install path change saves
   automatically and reloads on next launch.
@@ -86,22 +113,43 @@ Network Telemetry Endpoint (PRE/POST, Admin)
   Original files are copied under files\ and registry exports under reg\
   before modification. Run the app as Administrator and click
   "Open Backup Folder" (bottom left) to inspect or restore originals.
-
-5. REPORTING AN ISSUE
+  
 ---------------------
+
+6. REPORTING AN ISSUE
+
 Open "Activity Log" and click "Report Issue...". Enter an optional summary
 and repro steps, leave "Scrub Windows username from file paths" checked if
 sharing publicly, and save the generated .txt report. Submit it on:
 - GitHub: https://github.com/Exostenza/NVTR
 - Guru3D: https://forums.guru3d.com/threads/nvidia-telemetry-logging-reducer.462827/
 
-6. ATTRIBUTION & DISCLAIMER
 ---------------------------
+
+7. ATTRIBUTION & DISCLAIMER
+
 Developer: Exostenza | Technical documentation: m_w_h
 Original source: https://old.reddit.com/r/nvidia/comments/1ya4riv/game_ready_studio_driver_62147_faqdiscussion/19u49wxxko6w2/
 Provided "as is" under the MIT License without warranty. Always keep backups
 and avoid editing .INF files unless you plan to re-sign NV_DISP.CAT.
 """;
+
+        // Lines rendered in bold in the in-app RichTextBox while keeping UserGuideText plain for Copy/Save.
+        private static readonly HashSet<string> BoldLines = new(StringComparer.Ordinal)
+        {
+            "NVTR EXOSTENZA EDITION™ (v0.0.4) — USER GUIDE & FEATURES OVERVIEW",
+            "1. QUICK START (BASIC MODE)",
+            "2. TARGET SCOPES (TASKS TAB)",
+            "3. TASK REFERENCE (DEFAULTS: 7 OF 10 ON)",
+            "Logging Configuration (PRE/POST)",
+            "Component Removal, Plugins & Post-Install Registry (POST-ONLY, Admin)",
+            "Pre-Install .INF Patching (PRE-ONLY — RE-SIGN REQUIRED)",
+            "Network Telemetry Endpoint (PRE/POST, Admin)",
+            "4. SERVICE HANDLING & TRUSTEDINSTALLER (v0.0.4)",
+            "5. SAVED SETTINGS, BACKUPS & LOGS",
+            "6. REPORTING AN ISSUE",
+            "7. ATTRIBUTION & DISCLAIMER"
+        };
 
         [DllImport("dwmapi.dll")]
         private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
@@ -158,21 +206,21 @@ and avoid editing .INF files unless you plan to re-sign NV_DISP.CAT.
                 CornerRadius = new CornerRadius(2),
                 Margin = new Thickness(18, 14, 18, 12)
             };
-            var guideBox = new TextBox
+            var guideBox = new RichTextBox
             {
-                Text = UserGuideText,
+                Document = BuildGuideDocument(UserGuideText),
                 IsReadOnly = true,
-                AcceptsReturn = true,
-                TextWrapping = TextWrapping.Wrap,
+                IsUndoEnabled = false,
+                IsDocumentEnabled = false,
                 VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
                 HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
-                VerticalContentAlignment = VerticalAlignment.Top,
                 Background = new SolidColorBrush(Color.FromRgb(0x0A, 0x0A, 0x0A)),
                 Foreground = (Brush)FindResource("TextPrimary"),
+                CaretBrush = (Brush)FindResource("TextPrimary"),
                 BorderThickness = new Thickness(0),
                 FontFamily = (FontFamily)FindResource("MonoFont"),
                 FontSize = 12,
-                Padding = new Thickness(14)
+                Padding = new Thickness(0)
             };
             guideBorder.Child = guideBox;
             Grid.SetRow(guideBorder, 1);
@@ -258,6 +306,45 @@ and avoid editing .INF files unless you plan to re-sign NV_DISP.CAT.
             Grid.SetRow(footer, 2);
             root.Children.Add(footer);
             Content = root;
+        }
+
+        private FlowDocument BuildGuideDocument(string text)
+        {
+            var doc = new FlowDocument
+            {
+                PagePadding = new Thickness(14),
+                TextAlignment = TextAlignment.Left,
+                FontFamily = (FontFamily)FindResource("MonoFont"),
+                FontSize = 12,
+                Foreground = (Brush)FindResource("TextPrimary")
+            };
+
+            var paragraph = new Paragraph
+            {
+                Margin = new Thickness(0)
+            };
+
+            string[] lines = text.Replace("\r\n", "\n").Split('\n');
+            for (int i = 0; i < lines.Length; i++)
+            {
+                if (i > 0)
+                {
+                    paragraph.Inlines.Add(new LineBreak());
+                }
+
+                string line = lines[i];
+                if (BoldLines.Contains(line))
+                {
+                    paragraph.Inlines.Add(new Bold(new Run(line)));
+                }
+                else if (line.Length > 0)
+                {
+                    paragraph.Inlines.Add(new Run(line));
+                }
+            }
+
+            doc.Blocks.Add(paragraph);
+            return doc;
         }
 
         protected override void OnSourceInitialized(EventArgs e)

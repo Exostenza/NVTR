@@ -1,7 +1,7 @@
 <Window x:Class="NvidiaTelemetryReducer.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="NVTR Exostenza Edition™ v0.0.3"
+        Title="NVTR Exostenza Edition™ v0.0.4"
         Width="1140" Height="820"
         MinWidth="960" MinHeight="640"
         WindowStartupLocation="CenterScreen"
@@ -35,7 +35,7 @@
                                        FontWeight="Bold"
                                        Foreground="{StaticResource TextPrimary}" />
                         </StackPanel>
-                        <TextBlock Text="EXOSTENZA EDITION™ • v0.0.3"
+                        <TextBlock Text="EXOSTENZA EDITION™ • v0.0.4"
                                    FontSize="9.5"
                                    FontWeight="SemiBold"
                                    Foreground="{StaticResource TextMuted}"
@@ -95,7 +95,7 @@
                                    FontSize="10"
                                    Foreground="{StaticResource TextMuted}"
                                    HorizontalAlignment="Center" />
-                        <TextBlock Text="v0.0.3 • Native WPF • MIT"
+                        <TextBlock Text="v0.0.4 • Native WPF • MIT"
                                    FontSize="9.5"
                                    Foreground="{StaticResource TextMuted}"
                                    HorizontalAlignment="Center"
@@ -165,7 +165,7 @@
                                        FontWeight="SemiBold"
                                        Foreground="{StaticResource TextPrimary}" />
                             <TextBlock x:Name="PageSubtitleText"
-                                       Text="One-click safe configuration  •  v0.0.3"
+                                       Text="One-click safe configuration  •  v0.0.4"
                                        FontSize="12"
                                        Foreground="{StaticResource TextSecondary}"
                                        Margin="0,2,0,0" />
@@ -257,7 +257,7 @@
                                 BorderThickness="1"
                                 CornerRadius="2"
                                 Padding="16,12">
-                            <TextBlock Text="All modified files and registry keys are backed up before changes are written. Administrator privileges are required to modify live system files and HKLM registry values."
+                            <TextBlock Text="All modified files and registry keys are backed up before changes are written. Running NVIDIA services can lock files, so they are stopped automatically before live-system changes and restarted afterward. Administrator privileges are required for live system/HKLM changes, and DriverStore\FileRepository modifications temporarily elevate to TrustedInstaller rights."
                                        FontSize="12"
                                        Foreground="{StaticResource AccentWarn}"
                                        TextWrapping="Wrap" />

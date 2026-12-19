@@ -6,6 +6,7 @@ using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Security.Principal;
+using System.ServiceProcess;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -69,14 +70,231 @@ namespace NvidiaTelemetryReducer
     internal sealed class RunSummary
     {
         public bool LiveSystemModified { get; set; }
+        public bool ServicesRestarted { get; set; }
         public int TasksExecuted { get; set; }
         public int TasksSkipped { get; set; }
+    }
+
+    /// <summary>
+    /// Temporarily impersonates NT SERVICE\TrustedInstaller so files inside
+    /// C:\Windows\System32\DriverStore\FileRepository can be modified or deleted.
+    /// </summary>
+    internal sealed class TrustedInstallerScope : IDisposable
+    {
+        private const uint PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
+        private const uint TOKEN_ADJUST_PRIVILEGES = 0x0020;
+        private const uint TOKEN_QUERY = 0x0008;
+        private const uint TOKEN_DUPLICATE = 0x0002;
+        private const uint MAXIMUM_ALLOWED = 0x02000000;
+        private const uint SE_PRIVILEGE_ENABLED = 0x00000002;
+        private const int SecurityImpersonation = 2;
+        private const int TokenImpersonation = 2;
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct LUID
+        {
+            public uint LowPart;
+            public int HighPart;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct LUID_AND_ATTRIBUTES
+        {
+            public LUID Luid;
+            public uint Attributes;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct TOKEN_PRIVILEGES
+        {
+            public uint PrivilegeCount;
+            public LUID_AND_ATTRIBUTES Privileges;
+        }
+
+        [DllImport("advapi32.dll", SetLastError = true)]
+        private static extern bool OpenProcessToken(IntPtr processHandle, uint desiredAccess, out IntPtr tokenHandle);
+
+        [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+        private static extern bool LookupPrivilegeValue(string? lpSystemName, string lpName, out LUID lpLuid);
+
+        [DllImport("advapi32.dll", SetLastError = true)]
+        private static extern bool AdjustTokenPrivileges(
+            IntPtr tokenHandle,
+            bool disableAllPrivileges,
+            ref TOKEN_PRIVILEGES newState,
+            uint bufferLength,
+            IntPtr previousState,
+            IntPtr returnLength);
+
+        [DllImport("advapi32.dll", SetLastError = true)]
+        private static extern bool DuplicateTokenEx(
+            IntPtr existingToken,
+            uint desiredAccess,
+            IntPtr tokenAttributes,
+            int impersonationLevel,
+            int tokenType,
+            out IntPtr newToken);
+
+        [DllImport("advapi32.dll", SetLastError = true)]
+        private static extern bool ImpersonateLoggedOnUser(IntPtr token);
+
+        [DllImport("advapi32.dll", SetLastError = true)]
+        private static extern bool RevertToSelf();
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern IntPtr OpenProcess(uint desiredAccess, bool inheritHandle, int processId);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern bool CloseHandle(IntPtr handle);
+
+        private IntPtr _tiProcessHandle;
+        private IntPtr _tiTokenHandle;
+        private IntPtr _dupTokenHandle;
+        private bool _impersonating;
+        private bool _disposed;
+
+        public bool IsActive => _impersonating;
+
+        private TrustedInstallerScope() { }
+
+        public static TrustedInstallerScope TryEnter(Action<string, LogSeverity> log)
+        {
+            var scope = new TrustedInstallerScope();
+            if (!TelemetryEngine.IsAdmin())
+            {
+                log("[TI] Administrator privileges are required to elevate to TrustedInstaller.", LogSeverity.Warning);
+                return scope;
+            }
+
+            try
+            {
+                EnsureTrustedInstallerServiceRunning();
+                EnablePrivilege("SeDebugPrivilege");
+
+                using var tiProcess = Process.GetProcessesByName("TrustedInstaller").FirstOrDefault();
+                if (tiProcess == null)
+                {
+                    log("[TI] TrustedInstaller process could not be located after starting the service.", LogSeverity.Warning);
+                    return scope;
+                }
+
+                scope._tiProcessHandle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, tiProcess.Id);
+                if (scope._tiProcessHandle == IntPtr.Zero)
+                {
+                    log($"[TI] OpenProcess(TrustedInstaller) failed (Win32 {Marshal.GetLastWin32Error()}).", LogSeverity.Warning);
+                    return scope;
+                }
+
+                if (!OpenProcessToken(scope._tiProcessHandle, TOKEN_DUPLICATE | TOKEN_QUERY, out scope._tiTokenHandle))
+                {
+                    log($"[TI] OpenProcessToken(TrustedInstaller) failed (Win32 {Marshal.GetLastWin32Error()}).", LogSeverity.Warning);
+                    return scope;
+                }
+
+                if (!DuplicateTokenEx(
+                        scope._tiTokenHandle,
+                        MAXIMUM_ALLOWED,
+                        IntPtr.Zero,
+                        SecurityImpersonation,
+                        TokenImpersonation,
+                        out scope._dupTokenHandle))
+                {
+                    log($"[TI] DuplicateTokenEx failed (Win32 {Marshal.GetLastWin32Error()}).", LogSeverity.Warning);
+                    return scope;
+                }
+
+                if (!ImpersonateLoggedOnUser(scope._dupTokenHandle))
+                {
+                    log($"[TI] ImpersonateLoggedOnUser failed (Win32 {Marshal.GetLastWin32Error()}).", LogSeverity.Warning);
+                    return scope;
+                }
+
+                scope._impersonating = true;
+            }
+            catch (Exception ex)
+            {
+                log($"[TI] Could not elevate to TrustedInstaller: {ex.Message}", LogSeverity.Warning);
+                scope.Dispose();
+            }
+
+            return scope;
+        }
+
+        private static void EnsureTrustedInstallerServiceRunning()
+        {
+            using var tiSvc = new ServiceController("TrustedInstaller");
+            if (tiSvc.Status != ServiceControllerStatus.Running)
+            {
+                if (tiSvc.Status == ServiceControllerStatus.Stopped)
+                {
+                    tiSvc.Start();
+                }
+                tiSvc.WaitForStatus(ServiceControllerStatus.Running, TimeSpan.FromSeconds(10));
+            }
+        }
+
+        private static void EnablePrivilege(string privilegeName)
+        {
+            using var current = Process.GetCurrentProcess();
+            if (!OpenProcessToken(current.Handle, TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY, out IntPtr token))
+            {
+                return;
+            }
+
+            try
+            {
+                if (LookupPrivilegeValue(null, privilegeName, out LUID luid))
+                {
+                    var tp = new TOKEN_PRIVILEGES
+                    {
+                        PrivilegeCount = 1,
+                        Privileges = new LUID_AND_ATTRIBUTES
+                        {
+                            Luid = luid,
+                            Attributes = SE_PRIVILEGE_ENABLED
+                        }
+                    };
+                    AdjustTokenPrivileges(token, false, ref tp, 0, IntPtr.Zero, IntPtr.Zero);
+                }
+            }
+            finally
+            {
+                CloseHandle(token);
+            }
+        }
+
+        public void Dispose()
+        {
+            if (_disposed) return;
+            _disposed = true;
+
+            if (_impersonating)
+            {
+                RevertToSelf();
+                _impersonating = false;
+            }
+            if (_dupTokenHandle != IntPtr.Zero)
+            {
+                CloseHandle(_dupTokenHandle);
+                _dupTokenHandle = IntPtr.Zero;
+            }
+            if (_tiTokenHandle != IntPtr.Zero)
+            {
+                CloseHandle(_tiTokenHandle);
+                _tiTokenHandle = IntPtr.Zero;
+            }
+            if (_tiProcessHandle != IntPtr.Zero)
+            {
+                CloseHandle(_tiProcessHandle);
+                _tiProcessHandle = IntPtr.Zero;
+            }
+        }
     }
 
     internal sealed class TelemetryEngine
     {
         public const string AppName = "NVTR Exostenza Edition™";
-        public const string AppVersion = "v0.0.3";
+        public const string AppVersion = "v0.0.4";
         public const string GitHubUrl = "https://github.com/Exostenza/NVTR";
         public const string Guru3DUrl = "https://forums.guru3d.com/threads/nvidia-telemetry-logging-reducer.462827/";
         public const string SourceCreditUrl = "https://old.reddit.com/r/nvidia/comments/1ya4riv/game_ready_studio_driver_62147_faqdiscussion/19u49wxxko6w2/";
@@ -98,6 +316,8 @@ namespace NvidiaTelemetryReducer
             "NvContainerLocalSystem"
         };
 
+        private static ServiceController[] _allServices = Array.Empty<ServiceController>();
+
         public string SessionId { get; } = DateTime.Now.ToString("yyyyMMdd_HHmmss");
         public string BackupRoot { get; }
         public string SessionBackup { get; }
@@ -113,6 +333,16 @@ namespace NvidiaTelemetryReducer
         {
             BackupRoot = Path.Combine(Path.GetTempPath(), "NvidiaLogReducer_Backup");
             SessionBackup = Path.Combine(BackupRoot, SessionId);
+        }
+
+        private static ServiceController[] RefreshServices()
+        {
+            foreach (var old in _allServices)
+            {
+                try { old.Dispose(); } catch { }
+            }
+            _allServices = ServiceController.GetServices();
+            return _allServices;
         }
 
         public static string GetAppDataDir()
@@ -624,6 +854,12 @@ namespace NvidiaTelemetryReducer
             return principal.IsInRole(WindowsBuiltInRole.Administrator);
         }
 
+        private static bool IsDriverStorePath(string path)
+        {
+            string full = Path.GetFullPath(path);
+            return full.Contains(@"\System32\DriverStore\FileRepository\", StringComparison.OrdinalIgnoreCase);
+        }
+
         public static List<string> GetAfterInstallRoots()
         {
             var roots = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -711,14 +947,129 @@ namespace NvidiaTelemetryReducer
 
         public static string GetServiceStatus(string serviceName)
         {
-            string outTxt = RunScCommand($"query \"{serviceName}\"");
-            if (!outTxt.Contains("SERVICE_NAME:", StringComparison.OrdinalIgnoreCase))
+            var services = RefreshServices();
+            var svc = services.FirstOrDefault(s =>
+                string.Equals(s.ServiceName, serviceName, StringComparison.OrdinalIgnoreCase));
+
+            if (svc == null)
             {
                 return "Not Installed";
             }
 
-            var match = Regex.Match(outTxt, @"STATE\s*:\s*\d+\s+(\S+)");
-            return match.Success ? match.Groups[1].Value : "UNKNOWN";
+            svc.Refresh();
+            return svc.Status.ToString();
+        }
+
+        public List<string> StopNvidiaServices(Action<string, LogSeverity> log)
+        {
+            var stoppedNames = new List<string>();
+            if (!IsAdmin())
+            {
+                log("Administrator privileges are required to stop Windows services.", LogSeverity.Warning);
+                return stoppedNames;
+            }
+
+            var services = RefreshServices();
+            var waitSpan = TimeSpan.FromSeconds(10);
+
+            foreach (var svc in services.Where(s =>
+                NvidiaServices.Contains(s.ServiceName, StringComparer.OrdinalIgnoreCase)))
+            {
+                try
+                {
+                    svc.Refresh();
+                    if (svc.Status == ServiceControllerStatus.Stopped)
+                    {
+                        log($"[SVC] {svc.ServiceName} is already stopped.", LogSeverity.Info);
+                        continue;
+                    }
+
+                    log($"[SVC] Stopping {svc.ServiceName} (running services can lock files)...", LogSeverity.Info);
+                    svc.Stop();
+                    try
+                    {
+                        svc.WaitForStatus(ServiceControllerStatus.Stopped, waitSpan);
+                    }
+                    catch (System.ServiceProcess.TimeoutException)
+                    {
+                        // Status is checked right below.
+                    }
+
+                    svc.Refresh();
+                    if (svc.Status == ServiceControllerStatus.Stopped)
+                    {
+                        stoppedNames.Add(svc.ServiceName);
+                        log($"[SVC] {svc.ServiceName} stopped.", LogSeverity.Success);
+                    }
+                    else
+                    {
+                        log($"[SVC] Check status of {svc.ServiceName} (current: {svc.Status}; a full reboot may be required).", LogSeverity.Warning);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    log($"[SVC] Failed to stop {svc.ServiceName}: {ex.Message}", LogSeverity.Warning);
+                }
+            }
+
+            return stoppedNames;
+        }
+
+        public void StartNvidiaServices(Action<string, LogSeverity> log, IEnumerable<string>? serviceNames = null)
+        {
+            if (!IsAdmin())
+            {
+                log("Administrator privileges are required to start Windows services.", LogSeverity.Warning);
+                return;
+            }
+
+            var targets = (serviceNames ?? NvidiaServices)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToArray();
+
+            if (targets.Length == 0) return;
+
+            var services = RefreshServices();
+            var waitSpan = TimeSpan.FromSeconds(10);
+
+            foreach (var svc in services.Where(s =>
+                targets.Contains(s.ServiceName, StringComparer.OrdinalIgnoreCase)))
+            {
+                try
+                {
+                    svc.Refresh();
+                    if (svc.Status == ServiceControllerStatus.Running)
+                    {
+                        log($"[SVC] {svc.ServiceName} is already running.", LogSeverity.Info);
+                        continue;
+                    }
+
+                    log($"[SVC] Starting {svc.ServiceName}...", LogSeverity.Info);
+                    svc.Start();
+                    try
+                    {
+                        svc.WaitForStatus(ServiceControllerStatus.Running, waitSpan);
+                    }
+                    catch (System.ServiceProcess.TimeoutException)
+                    {
+                        // Status is checked right below.
+                    }
+
+                    svc.Refresh();
+                    if (svc.Status == ServiceControllerStatus.Running)
+                    {
+                        log($"[SVC] {svc.ServiceName} started successfully.", LogSeverity.Success);
+                    }
+                    else
+                    {
+                        log($"[SVC] Check status of {svc.ServiceName} (current: {svc.Status}; a full reboot may be required).", LogSeverity.Warning);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    log($"[SVC] Failed to start {svc.ServiceName}: {ex.Message}", LogSeverity.Warning);
+                }
+            }
         }
 
         public void RestartNvidiaServices(Action<string, LogSeverity> log)
@@ -729,35 +1080,54 @@ namespace NvidiaTelemetryReducer
                 return;
             }
 
-            foreach (string svc in NvidiaServices)
+            var services = RefreshServices();
+            var waitSpan = TimeSpan.FromSeconds(10);
+
+            foreach (var svc in services.Where(s =>
+                NvidiaServices.Contains(s.ServiceName, StringComparer.OrdinalIgnoreCase)))
             {
-                string current = GetServiceStatus(svc);
-                if (current == "Not Installed")
+                try
                 {
-                    log($"[SVC] {svc} is not installed on this system; skipping.", LogSeverity.Info);
-                    continue;
-                }
+                    svc.Refresh();
+                    if (svc.Status != ServiceControllerStatus.Stopped)
+                    {
+                        log($"[SVC] Stopping {svc.ServiceName}...", LogSeverity.Info);
+                        svc.Stop();
+                        try
+                        {
+                            svc.WaitForStatus(ServiceControllerStatus.Stopped, waitSpan);
+                        }
+                        catch (System.ServiceProcess.TimeoutException) { }
 
-                log($"[SVC] Stopping {svc}...", LogSeverity.Info);
-                RunScCommand($"stop \"{svc}\"");
+                        svc.Refresh();
+                        if (svc.Status != ServiceControllerStatus.Stopped)
+                        {
+                            log($"[SVC] Check status of {svc.ServiceName} (a full reboot may be required).", LogSeverity.Warning);
+                            continue;
+                        }
+                    }
 
-                for (int i = 0; i < 15; i++)
-                {
-                    string q = RunScCommand($"query \"{svc}\"");
-                    if (q.Contains("STOPPED", StringComparison.OrdinalIgnoreCase)) break;
-                    System.Threading.Thread.Sleep(500);
-                }
+                    log($"[SVC] Starting {svc.ServiceName}...", LogSeverity.Info);
+                    svc.Start();
+                    try
+                    {
+                        svc.WaitForStatus(ServiceControllerStatus.Running, waitSpan);
+                    }
+                    catch (System.ServiceProcess.TimeoutException) { }
 
-                log($"[SVC] Starting {svc}...", LogSeverity.Info);
-                string startOut = RunScCommand($"start \"{svc}\"");
-                if (startOut.Contains("START_PENDING", StringComparison.OrdinalIgnoreCase) ||
-                    startOut.Contains("RUNNING", StringComparison.OrdinalIgnoreCase))
-                {
-                    log($"[SVC] {svc} restarted successfully.", LogSeverity.Success);
+                    svc.Refresh();
+                    if (svc.Status == ServiceControllerStatus.Running)
+                    {
+                        log($"[SVC] {svc.ServiceName} restarted successfully.", LogSeverity.Success);
+                    }
+                    else
+                    {
+                        log($"[SVC] Check status of {svc.ServiceName} (a full reboot may be required).", LogSeverity.Warning);
+                    }
                 }
-                else
+                catch (Exception ex)
                 {
-                    log($"[SVC] Check status of {svc} (a full reboot may be required).", LogSeverity.Warning);
+                    log($"[SVC] Error restarting {svc.ServiceName}: {ex.Message}", LogSeverity.Warning);
                 }
             }
         }
@@ -775,21 +1145,41 @@ namespace NvidiaTelemetryReducer
             log($"Session started — {AppName} {AppVersion} (Scope: {options.Scope}, Task #6 Mode: {options.PluginMode})", LogSeverity.Header);
             log($"Backup directory: {SessionBackup}", LogSeverity.Info);
 
-            foreach (var t in options.SelectedTasks)
+            bool touchLiveSystem = options.Scope is TargetScope.AfterInstallOnly or TargetScope.Both;
+            List<string> stoppedServices = new();
+
+            if (touchLiveSystem && IsAdmin())
             {
-                log($"--- Running #{t.Id}: {t.Name} ---", LogSeverity.Header);
-                switch (t.Id)
+                // Running NVIDIA services can lock driver/container files during modification.
+                stoppedServices = StopNvidiaServices(log);
+            }
+
+            try
+            {
+                foreach (var t in options.SelectedTasks)
                 {
-                    case "1":  RunTask1Conf(roots, log); summary.TasksExecuted++; break;
-                    case "2":  RunTask2Json(roots, log); summary.TasksExecuted++; break;
-                    case "3":  RunTask3Nvi(roots, log); summary.TasksExecuted++; break;
-                    case "4":  RunTask4ArgumentsTxt(roots, log); summary.TasksExecuted++; break;
-                    case "5":  if (RunTask5McpServer(log)) summary.TasksExecuted++; else summary.TasksSkipped++; break;
-                    case "6":  if (RunTask6DriverTelemetryPlugins(log)) summary.TasksExecuted++; else summary.TasksSkipped++; break;
-                    case "7":  if (RunTask7InfPatch(log)) summary.TasksExecuted++; else summary.TasksSkipped++; break;
-                    case "8":  if (RunTask8InfInertFlags(log)) summary.TasksExecuted++; else summary.TasksSkipped++; break;
-                    case "9":  if (RunTask9PostInstallRegistry(log)) summary.TasksExecuted++; else summary.TasksSkipped++; break;
-                    case "10": RunTask10TelemetryEndpoint(roots, log); summary.TasksExecuted++; break;
+                    log($"--- Running #{t.Id}: {t.Name} ---", LogSeverity.Header);
+                    switch (t.Id)
+                    {
+                        case "1":  RunTask1Conf(roots, log); summary.TasksExecuted++; break;
+                        case "2":  RunTask2Json(roots, log); summary.TasksExecuted++; break;
+                        case "3":  RunTask3Nvi(roots, log); summary.TasksExecuted++; break;
+                        case "4":  RunTask4ArgumentsTxt(roots, log); summary.TasksExecuted++; break;
+                        case "5":  if (RunTask5McpServer(log)) summary.TasksExecuted++; else summary.TasksSkipped++; break;
+                        case "6":  if (RunTask6DriverTelemetryPlugins(log)) summary.TasksExecuted++; else summary.TasksSkipped++; break;
+                        case "7":  if (RunTask7InfPatch(log)) summary.TasksExecuted++; else summary.TasksSkipped++; break;
+                        case "8":  if (RunTask8InfInertFlags(log)) summary.TasksExecuted++; else summary.TasksSkipped++; break;
+                        case "9":  if (RunTask9PostInstallRegistry(log)) summary.TasksExecuted++; else summary.TasksSkipped++; break;
+                        case "10": RunTask10TelemetryEndpoint(roots, log); summary.TasksExecuted++; break;
+                    }
+                }
+            }
+            finally
+            {
+                if (stoppedServices.Count > 0)
+                {
+                    StartNvidiaServices(log, stoppedServices);
+                    summary.ServicesRestarted = true;
                 }
             }
 
@@ -961,7 +1351,21 @@ namespace NvidiaTelemetryReducer
                 if (!string.Equals(raw, updated, StringComparison.Ordinal))
                 {
                     BackupFile(path);
-                    File.WriteAllText(path, updated, detectedEncoding);
+
+                    if (IsDriverStorePath(path) && IsAdmin())
+                    {
+                        using var ti = TrustedInstallerScope.TryEnter(log);
+                        if (!ti.IsActive)
+                        {
+                            log($"[WARN] Writing '{path}' without TrustedInstaller rights may fail with Access Denied.", LogSeverity.Warning);
+                        }
+                        File.WriteAllText(path, updated, detectedEncoding);
+                    }
+                    else
+                    {
+                        File.WriteAllText(path, updated, detectedEncoding);
+                    }
+
                     if (IsPathUnderAfterInstall(path))
                     {
                         _liveSystemModified = true;
@@ -981,7 +1385,21 @@ namespace NvidiaTelemetryReducer
             try
             {
                 BackupFile(path);
-                File.Delete(path);
+
+                if (IsDriverStorePath(path) && IsAdmin())
+                {
+                    using var ti = TrustedInstallerScope.TryEnter(log);
+                    if (!ti.IsActive)
+                    {
+                        log($"[WARN] Deleting '{path}' without TrustedInstaller rights may fail with Access Denied.", LogSeverity.Warning);
+                    }
+                    File.Delete(path);
+                }
+                else
+                {
+                    File.Delete(path);
+                }
+
                 if (IsPathUnderAfterInstall(path))
                 {
                     _liveSystemModified = true;
@@ -993,24 +1411,6 @@ namespace NvidiaTelemetryReducer
                 log($"[WARN] File locked or access denied: {path} ({ex.Message})", LogSeverity.Warning);
                 return false;
             }
-        }
-
-        private static string RunScCommand(string arguments)
-        {
-            var psi = new ProcessStartInfo
-            {
-                FileName = "sc.exe",
-                Arguments = arguments,
-                UseShellExecute = false,
-                CreateNoWindow = true,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true
-            };
-            using var proc = Process.Start(psi);
-            if (proc == null) return "";
-            string output = proc.StandardOutput.ReadToEnd();
-            proc.WaitForExit(10000);
-            return output;
         }
 
         private void RunTask1Conf(List<string> roots, Action<string, LogSeverity> log)
