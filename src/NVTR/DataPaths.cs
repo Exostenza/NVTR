@@ -32,6 +32,10 @@ namespace NvidiaTelemetryReducer
             int copied = 0;
             foreach (string sessionDir in Directory.EnumerateDirectories(LegacyTempBackupRoot))
             {
+                // %TEMP% is writable without admin and we copy out of it elevated, so a junction here
+                // would let anything copy protected files into a folder the user can read.
+                if (IsReparsePoint(sessionDir)) continue;
+
                 string sessionId = Path.GetFileName(sessionDir);
                 string dest = Path.Combine(BackupRoot, sessionId);
                 if (Directory.Exists(dest)) continue;
@@ -56,13 +60,18 @@ namespace NvidiaTelemetryReducer
             Directory.CreateDirectory(dest);
             foreach (string file in Directory.EnumerateFiles(source))
             {
+                if (IsReparsePoint(file)) continue;
                 File.Copy(file, Path.Combine(dest, Path.GetFileName(file)));
             }
             foreach (string dir in Directory.EnumerateDirectories(source))
             {
+                if (IsReparsePoint(dir)) continue;
                 CopyDirectory(dir, Path.Combine(dest, Path.GetFileName(dir)));
             }
         }
+
+        internal static bool IsReparsePoint(string path) =>
+            (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0;
 
         private static InvalidOperationException NotInitialized() =>
             new("DataPaths.Initialize has to run before anything touches the data folder.");

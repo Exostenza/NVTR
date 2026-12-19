@@ -64,6 +64,42 @@ public sealed class DataPathsTests : IDisposable
     }
 
     [Fact]
+    public void Migrate_skips_a_session_that_is_a_junction()
+    {
+        var (local, _) = InitUnderTmp();
+        string secret = _tmp.WriteFile(@"elsewhere\secret.txt", "not yours");
+        _tmp.CreateJunction(@"temp\NvidiaLogReducer_Backup\20261218_120000", Path.GetDirectoryName(secret)!);
+
+        Assert.Equal(0, DataPaths.MigrateLegacyTempBackups());
+        Assert.False(Directory.Exists(Path.Combine(local, @"NvidiaTelemetryReducer\backups\20261218_120000")));
+    }
+
+    [Fact]
+    public void Migrate_does_not_follow_a_junction_inside_a_session()
+    {
+        var (local, _) = InitUnderTmp();
+        _tmp.WriteFile(@"temp\NvidiaLogReducer_Backup\20261218_120000\files\C\a.conf", "a");
+        string secret = _tmp.WriteFile(@"elsewhere\secret.txt", "not yours");
+        _tmp.CreateJunction(@"temp\NvidiaLogReducer_Backup\20261218_120000\files\link", Path.GetDirectoryName(secret)!);
+
+        Assert.Equal(1, DataPaths.MigrateLegacyTempBackups());
+        string session = Path.Combine(local, @"NvidiaTelemetryReducer\backups\20261218_120000");
+        Assert.True(File.Exists(Path.Combine(session, @"files\C\a.conf")));
+        Assert.False(Directory.Exists(Path.Combine(session, @"files\link")));
+    }
+
+    [Fact]
+    public void IsReparsePoint_tells_junctions_from_folders()
+    {
+        string real = _tmp.Combine("real");
+        Directory.CreateDirectory(real);
+        _tmp.CreateJunction("link", real);
+
+        Assert.False(DataPaths.IsReparsePoint(real));
+        Assert.True(DataPaths.IsReparsePoint(_tmp.Combine("link")));
+    }
+
+    [Fact]
     public void Migrate_does_nothing_without_old_backups()
     {
         InitUnderTmp();

@@ -1015,7 +1015,9 @@ namespace NvidiaTelemetryReducer
 
             foreach (string dir in staticDirs)
             {
-                if (!string.IsNullOrWhiteSpace(dir) && Directory.Exists(dir))
+                // The LocalAppData ones are user-writable. EnumerateFilesSafe already skips junctions below a root,
+                // but a root that is itself a junction would send our elevated writes wherever it points.
+                if (!string.IsNullOrWhiteSpace(dir) && Directory.Exists(dir) && !DataPaths.IsReparsePoint(dir))
                 {
                     roots.Add(Path.GetFullPath(dir));
                 }
