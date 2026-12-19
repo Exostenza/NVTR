@@ -126,6 +126,7 @@ namespace NvidiaTelemetryReducer
             }
 
             MigrateLegacyBackups();
+            UpdateUndoButton();
         }
 
         private void MigrateLegacyBackups()
@@ -521,8 +522,24 @@ namespace NvidiaTelemetryReducer
             }
 
             UpdateTask6ModePanelState();
+            UpdateUndoButton();
             ActivityProgressBar.IsIndeterminate = busy;
             StatusText.Text = status;
+        }
+
+        private void UpdateUndoButton()
+        {
+            int pending = 0;
+            try
+            {
+                pending = _engine.Ledger.Counts().Pending;
+            }
+            catch (Exception ex)
+            {
+                AppendLog($"[WARN] Couldn't read the change ledger: {ex.Message}", LogSeverity.Warning);
+            }
+            UndoAllButton.Content = $"Undo All Tracked Changes ({pending})";
+            UndoAllButton.IsEnabled = !_isBusy && pending > 0;
         }
 
         private void AppendLog(string message, LogSeverity severity)
@@ -664,17 +681,83 @@ namespace NvidiaTelemetryReducer
 
             if (summary != null && summary.LiveSystemModified && !summary.ServicesRestarted)
             {
-                RestartBannerBorder.Visibility = Visibility.Visible;
-                var result = MessageBox.Show(this,
-                    "Live system files or registry keys were modified.\n\nRestart NVDisplay.ContainerLocalSystem and NvContainerLocalSystem now?",
-                    "Restart NVIDIA Services",
-                    MessageBoxButton.YesNo,
-                    MessageBoxImage.Question);
+                await OfferServiceRestartAsync();
+            }
+        }
 
-                if (result == MessageBoxResult.Yes)
-                {
-                    await RestartServicesAsync();
-                }
+        private async Task OfferServiceRestartAsync()
+        {
+            RestartBannerBorder.Visibility = Visibility.Visible;
+            var result = MessageBox.Show(this,
+                "Live system files or registry keys were modified.\n\nRestart NVDisplay.ContainerLocalSystem and NvContainerLocalSystem now?",
+                "Restart NVIDIA Services",
+                MessageBoxButton.YesNo,
+                MessageBoxImage.Question);
+
+            if (result == MessageBoxResult.Yes)
+            {
+                await RestartServicesAsync();
+            }
+        }
+
+        private async void UndoAllButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (_isBusy) return;
+
+            int pending = _engine.Ledger.Counts().Pending;
+            if (pending == 0) return;
+
+            if (!TelemetryEngine.IsAdmin())
+            {
+                MessageBox.Show(this,
+                    "Undo touches NVIDIA files and registry keys, so it needs Administrator privileges. Restart this executable as Administrator and try again.",
+                    "Administrator Required", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+
+            var confirm = MessageBox.Show(this,
+                $"Undo {pending} tracked change(s)?\n\n" +
+                "Files and registry values go back to how they were before NVTR changed them, newest first. " +
+                "Anything that changed since NVTR wrote it (a new driver, a manual edit) is skipped, not overwritten.",
+                "Undo All Tracked Changes",
+                MessageBoxButton.YesNo,
+                MessageBoxImage.Warning);
+            if (confirm != MessageBoxResult.Yes) return;
+
+            LogNav.IsChecked = true;
+            SetBusy(true, "Undoing tracked changes...");
+
+            UndoSummary? summary = null;
+            try
+            {
+                summary = await Task.Run(() => _engine.UndoAllTrackedChanges(AppendLog));
+            }
+            catch (Exception ex)
+            {
+                AppendLog($"[ERROR] Undo failed: {ex.Message}", LogSeverity.Error);
+                TelemetryEngine.TryAppendCrashLog("UndoAllButton_Click", ex);
+                MessageBox.Show(this, ex.Message, "Undo Error", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+            finally
+            {
+                SetBusy(false, "Undo finished.");
+                RefreshTargetsView();
+            }
+
+            if (summary == null) return;
+
+            string result = $"Restored {summary.Restored}. Already original {summary.AlreadyOriginal}. " +
+                            $"Skipped {summary.SkippedExternal} (changed since NVTR wrote them). Failed {summary.Failed}.";
+            if (summary.SkippedExternal + summary.Failed > 0)
+            {
+                result += "\n\nThe Activity Log has the details for each one.";
+            }
+            MessageBox.Show(this, result, "Undo Finished", MessageBoxButton.OK,
+                summary.Failed > 0 ? MessageBoxImage.Warning : MessageBoxImage.Information);
+
+            if (summary.LiveSystemModified && !summary.ServicesRestarted)
+            {
+                await OfferServiceRestartAsync();
             }
         }
 

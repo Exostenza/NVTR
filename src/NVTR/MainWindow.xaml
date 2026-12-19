@@ -709,6 +709,12 @@
                     <!-- Row 0: Header & Log Actions -->
                     <DockPanel Grid.Row="0" Margin="0,0,0,10">
                         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                            <Button x:Name="UndoAllButton"
+                                    Content="Undo All Tracked Changes (0)"
+                                    ToolTip="Puts back every change NVTR recorded in changes.json, newest first. Anything that changed since NVTR wrote it (new driver, manual edit) is skipped, not overwritten."
+                                    Style="{StaticResource NvDangerSecondaryButton}"
+                                    Click="UndoAllButton_Click"
+                                    Margin="0,0,16,0" />
                             <Button Content="Open Log File" Style="{StaticResource NvSecondaryButton}" Click="OpenLogFileButton_Click" Margin="0,0,8,0" />
                             <Button Content="Open AppData" Style="{StaticResource NvSecondaryButton}" Click="OpenAppDataButton_Click" Margin="0,0,8,0" />
                             <Button Content="Report Issue" Style="{StaticResource NvSecondaryButton}" Click="ReportIssueButton_Click" Margin="0,0,8,0" />
