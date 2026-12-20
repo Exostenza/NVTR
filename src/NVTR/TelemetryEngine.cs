@@ -1087,10 +1087,16 @@ namespace NvidiaTelemetryReducer
             return principal.IsInRole(WindowsBuiltInRole.Administrator);
         }
 
-        // By prefix against the real DriverStore: a path that merely contains "\System32\DriverStore\..." (say,
-        // under a user-writable NVIDIA folder) must never get TrustedInstaller rights.
-        private bool IsDriverStorePath(string path) =>
-            UndoPlanner.IsUnder(Path.GetFullPath(path), _driverStoreRoot);
+        // By prefix against the real DriverStore, on where the path really lands: a path that merely contains
+        // "\System32\DriverStore\..." (say, under a user-writable NVIDIA folder), or one whose junction leads out of
+        // DriverStore, must never get TrustedInstaller rights.
+        private bool IsDriverStorePath(string path)
+        {
+            string? final = PathResolver.FinalPath(path);
+            if (final == null) return false;
+            string root = PathResolver.FinalPath(_driverStoreRoot) ?? _driverStoreRoot;
+            return UndoPlanner.IsUnder(final, root);
+        }
 
         private static string[] NvidiaStaticDirs()
         {
@@ -1848,11 +1854,12 @@ namespace NvidiaTelemetryReducer
             // skip above, not a forged ledger.
             if (Refused(entry, targets, summary, log)) return;
 
-            if (UndoPlanner.HasReparsePointOnPath(target))
+            // Links on the way are fine (OneDrive, a junction to another drive); where the write really lands is what counts.
+            string? whyFinal = UndoPlanner.WhyFinalTargetRefused(entry, targets, PathResolver.FinalPath);
+            if (whyFinal != null)
             {
                 summary.Failed++;
-                log($"[UNDO] [ERROR] #{entry.Sequence} refused: '{target}' or a folder on the way to it is a junction or link, " +
-                    "so the write could land somewhere else. Left as is.", LogSeverity.Error);
+                log($"[UNDO] [ERROR] #{entry.Sequence} refused: {whyFinal} ('{target}'). Left as is.", LogSeverity.Error);
                 return;
             }
 

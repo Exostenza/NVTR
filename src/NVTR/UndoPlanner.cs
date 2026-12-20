@@ -62,11 +62,13 @@ namespace NvidiaTelemetryReducer
             _ => "unknown change kind"
         };
 
-        // Apply patches everything under the pre-install folder elevated, and undo refuses system folders and
-        // anything behind a reparse point. So apply has to refuse the same places, or it changes files undo
-        // can't put back. Returns why the folder is refused, or null if it's fine.
-        public static string? WhyPreInstallRootRefused(string path, UndoTargets targets, string dataRoot)
+        // Apply patches everything under the pre-install folder elevated, and undo refuses anything that really
+        // lands in a system, installed or data folder. So apply has to refuse the same places, or it changes files
+        // undo can't put back. Links, OneDrive and network shares are fine as long as they lead somewhere normal.
+        // Returns why the folder is refused, or null if it's fine.
+        public static string? WhyPreInstallRootRefused(string path, UndoTargets targets, string dataRoot, Func<string, string?>? finalPath = null)
         {
+            finalPath ??= PathResolver.FinalPath;
             string full;
             try
             {
@@ -77,29 +79,78 @@ namespace NvidiaTelemetryReducer
                 return "not a valid path";
             }
 
-            if (!IsPlainFullPath(full)) return "not a plain drive path";
-            if (string.Equals(Path.GetPathRoot(full), full, StringComparison.OrdinalIgnoreCase)) return "it's a whole drive";
+            if (!IsPlainFullPath(full)) return "not a plain drive path or network share";
 
-            string folder = full.TrimEnd('\\');
+            string? final = finalPath(full);
+            if (final == null) return CantResolve;
+            if (!IsPlainFullPath(final)) return "it leads to something that isn't a plain drive path or network share";
 
-            if (targets.ProtectedRoots.Any(r => IsSameOrUnder(folder, r))) return "it's a system folder";
-            if (targets.LiveRoots.Any(r => IsSameOrUnder(folder, r))) return "it's inside an installed NVIDIA folder";
-            if (targets.LiveRoots.Any(r => IsSameOrUnder(r, folder))) return "it contains an installed NVIDIA folder";
-            if (IsSameOrUnder(folder, dataRoot)) return "it's NVTR's own data folder";
-            if (IsSameOrUnder(dataRoot, folder)) return "it contains NVTR's own data folder";
+            var protectedRoots = WithFinalPaths(targets.ProtectedRoots, finalPath);
+            var liveRoots = WithFinalPaths(targets.LiveRoots, finalPath);
+            var dataRoots = WithFinalPaths(new[] { dataRoot }, finalPath);
 
-            try
+            // As written and where it really leads: both have to pass.
+            foreach (string candidate in new[] { full, final })
             {
-                if (Directory.Exists(folder) && DataPaths.IsReparsePoint(folder)) return "it's a junction or link";
+                string folder = candidate.TrimEnd('\\');
+                if (IsDriveRoot(candidate)) return "it's a whole drive";
+                if (protectedRoots.Any(r => IsSameOrUnder(folder, r))) return "it's a system folder";
+                if (liveRoots.Any(r => IsSameOrUnder(folder, r))) return "it's inside an installed NVIDIA folder";
+                if (liveRoots.Any(r => IsSameOrUnder(r, folder))) return "it contains an installed NVIDIA folder";
+                if (dataRoots.Any(r => IsSameOrUnder(folder, r))) return "it's NVTR's own data folder";
+                if (dataRoots.Any(r => IsSameOrUnder(r, folder))) return "it contains NVTR's own data folder";
             }
-            catch
-            {
-                return "can't tell if it's a junction or link";
-            }
-            if (HasReparsePointOnPath(folder)) return "a folder on its path is a junction or link";
 
             return null;
         }
+
+        internal const string CantResolve = "couldn't check where this path points";
+
+        // Same rules as WhyRefused, on where the target really lands. changes.json and the folders on the way
+        // are the user's to edit, so a junction or symlink can send a path that reads fine anywhere.
+        public static string? WhyFinalTargetRefused(TrackedChange c, UndoTargets t, Func<string, string?> finalPath)
+        {
+            string target = c.TargetPath ?? "";
+            string? final = finalPath(target);
+            if (final == null) return CantResolve;
+            if (!IsPlainFullPath(final)) return "target leads to something that isn't a plain full path";
+
+            // A file symlink could aim a .json entry at a .dll.
+            if (!string.Equals(Path.GetFileName(final), Path.GetFileName(target), StringComparison.OrdinalIgnoreCase))
+            {
+                return "target is a link to another file";
+            }
+
+            if (c.IsLiveSystem)
+            {
+                // Only where the roots really are counts here: a path through a junction never contains the junction.
+                var live = t.LiveRoots.Select(r => finalPath(r) ?? r);
+                return live.Any(r => IsUnder(final, r)) ? null : "target really lands outside the NVIDIA folders";
+            }
+
+            string dataRoot = Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(t.BackupRoot)) ?? t.BackupRoot;
+            if (IsDriveRoot(Path.GetDirectoryName(final) ?? final)) return "pre-install target really lands in a drive root";
+            if (WithFinalPaths(t.ProtectedRoots, finalPath).Any(r => IsUnder(final, r))) return "pre-install target really lands in a system folder";
+            if (WithFinalPaths(t.LiveRoots, finalPath).Any(r => IsUnder(final, r))) return "pre-install target really lands in an installed NVIDIA folder";
+            if (WithFinalPaths(new[] { dataRoot }, finalPath).Any(r => IsUnder(final, r))) return "pre-install target really lands in NVTR's own data folder";
+            return null;
+        }
+
+        // Each root as given and where it really leads, so neither a junctioned root nor a short name dodges the check.
+        private static List<string> WithFinalPaths(IEnumerable<string> roots, Func<string, string?> finalPath)
+        {
+            var all = new List<string>();
+            foreach (string r in roots.Where(r => !string.IsNullOrWhiteSpace(r)))
+            {
+                all.Add(r);
+                string? f = finalPath(r);
+                if (f != null) all.Add(f);
+            }
+            return all;
+        }
+
+        private static bool IsDriveRoot(string path) =>
+            path.Length is 2 or 3 && char.IsAsciiLetter(path[0]) && path[1] == ':' && (path.Length == 2 || path[2] == '\\');
 
         private static bool IsSameOrUnder(string path, string root)
         {
@@ -167,12 +218,14 @@ namespace NvidiaTelemetryReducer
             }
         }
 
-        // NVTR always records Path.GetFullPath output of a normal X:\ path, so anything relative, with .., or in
-        // \\.\, \\?\ or UNC form (\\localhost\C$\Windows dodges every prefix check) didn't come from us.
+        // NVTR always records Path.GetFullPath output of an X:\ path or a \\server\share path, so anything relative,
+        // with .., in \\.\ or \\?\ form, on an admin share (C$, ADMIN$) or on this machine's own shares (which can
+        // map straight onto system folders and dodge every prefix check) didn't come from us.
         private static bool IsPlainFullPath(string? path)
         {
-            if (string.IsNullOrWhiteSpace(path) || path.Length < 3 ||
-                !char.IsAsciiLetter(path[0]) || path[1] != ':' || path[2] != '\\') return false;
+            if (string.IsNullOrWhiteSpace(path) || path.Length < 3) return false;
+            bool drive = char.IsAsciiLetter(path[0]) && path[1] == ':' && path[2] == '\\';
+            if (!drive && !IsPlainShare(path)) return false;
             try
             {
                 return string.Equals(Path.GetFullPath(path), path, StringComparison.OrdinalIgnoreCase);
@@ -183,38 +236,39 @@ namespace NvidiaTelemetryReducer
             }
         }
 
-        internal static bool IsUnder(string path, string root) =>
-            path.StartsWith(root.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase);
-
-        // A junction anywhere above the target sends the write somewhere the path doesn't say, and the
-        // LocalAppData NVIDIA folders (or an extracted driver folder) are the user's to plant one in.
-        // Folders that don't exist yet are fine: undo may have to recreate them.
-        internal static bool HasReparsePointOnPath(string fullPath)
+        private static bool IsPlainShare(string path)
         {
-            // The file itself can be a symlink too, and a write would go through it.
-            try
-            {
-                if (File.Exists(fullPath) && DataPaths.IsReparsePoint(fullPath)) return true;
-            }
-            catch
+            if (!path.StartsWith(@"\\", StringComparison.Ordinal)) return false;
+            string[] parts = path[2..].Split('\\');
+            if (parts.Length < 2) return false;
+            string server = parts[0];
+            string share = parts[1];
+            if (server.Length == 0 || share.Length == 0) return false;
+            // \\.\ and \\?\ land here as server "." and "?".
+            if (server is "." or "?") return false;
+            if (share.EndsWith('$')) return false;
+            return !IsThisMachine(server);
+        }
+
+        private static bool IsThisMachine(string server)
+        {
+            string s = server.Trim('[', ']').TrimEnd('.');
+            if (s.Length == 0) return true;
+            if (s.Equals("localhost", StringComparison.OrdinalIgnoreCase) ||
+                s.StartsWith("localhost.", StringComparison.OrdinalIgnoreCase) ||
+                s.StartsWith("127.", StringComparison.Ordinal) ||
+                s is "::1" or "0:0:0:0:0:0:0:1" or "0.0.0.0" ||
+                s.EndsWith(".ipv6-literal.net", StringComparison.OrdinalIgnoreCase))
             {
                 return true;
             }
-
-            for (var dir = Directory.GetParent(fullPath); dir != null; dir = dir.Parent)
-            {
-                try
-                {
-                    if (Directory.Exists(dir.FullName) && DataPaths.IsReparsePoint(dir.FullName)) return true;
-                }
-                catch
-                {
-                    // Can't tell, so don't write through it.
-                    return true;
-                }
-            }
-            return false;
+            string me = Environment.MachineName;
+            return s.Equals(me, StringComparison.OrdinalIgnoreCase) ||
+                   s.StartsWith(me + ".", StringComparison.OrdinalIgnoreCase);
         }
+
+        internal static bool IsUnder(string path, string root) =>
+            path.StartsWith(root.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase);
 
         private static bool SameHash(string a, string? b) =>
             b != null && string.Equals(a, b, StringComparison.OrdinalIgnoreCase);

@@ -86,16 +86,34 @@ public sealed class UndoTrustTests
     public void Preinstall_entry_with_other_file_type_is_refused() =>
         Refused(File(@"D:\Drivers\591.44\setup.exe", live: false));
 
-    // None of these start with C:\Windows, but they all end up there. NVTR only ever records X:\ paths.
+    // None of these start with C:\Windows, but they all can end up there: device and long-path forms, admin
+    // shares and this machine's own shares. NVTR only records X:\ paths and plain network shares.
     [Theory]
     [InlineData(@"\\.\C:\Windows\INF\x.inf", false)]
     [InlineData(@"\\?\C:\Windows\INF\x.inf", false)]
+    [InlineData(@"\\?\UNC\nas\drivers\x.inf", false)]
     [InlineData(@"\\localhost\C$\Windows\INF\x.inf", false)]
+    [InlineData(@"\\localhost\drivers\x.inf", false)]
+    [InlineData(@"\\127.0.0.1\drivers\x.inf", false)]
+    [InlineData(@"\\nas\C$\Windows\INF\x.inf", false)]
+    [InlineData(@"\\nas\ADMIN$\INF\x.inf", false)]
     [InlineData(@"\\.\C:\ProgramData\NVIDIA Corporation\x.json", true)]
     [InlineData(@"\\?\C:\ProgramData\NVIDIA Corporation\x.json", true)]
     [InlineData(@"\\localhost\C$\ProgramData\NVIDIA Corporation\x.json", true)]
-    public void Device_unc_and_long_paths_are_refused(string target, bool live) =>
+    public void Device_admin_share_and_loopback_paths_are_refused(string target, bool live) =>
         Refused(File(target, live: live));
+
+    [Fact]
+    public void Share_on_this_machine_is_refused() =>
+        Refused(File($@"\\{Environment.MachineName}\drivers\x.inf", live: false));
+
+    [Fact]
+    public void Preinstall_inf_on_a_network_share_is_trusted() =>
+        Trusted(File(@"\\nas\share\591.44\Display.Driver\nv_dispi.inf", live: false));
+
+    [Fact]
+    public void Live_entry_on_a_network_share_is_refused() =>
+        Refused(File(@"\\nas\share\NVIDIA Corporation\x.json"));
 
     private const string Svc = @"SYSTEM\CurrentControlSet\Services\NVDisplay.ContainerLocalSystem";
 

@@ -91,7 +91,7 @@ public sealed class EngineUndoTests : IDisposable
     }
 
     [Fact]
-    public void Preinstall_entry_behind_a_junction_is_refused()
+    public void Preinstall_entry_through_a_junction_into_a_system_folder_is_refused()
     {
         // The junction leads into the "system" folder, which the path itself never mentions.
         string victim = _tmp.WriteFile(@"Windows\INF\x.inf", "original");
@@ -105,6 +105,88 @@ public sealed class EngineUndoTests : IDisposable
         Assert.Equal("original", File.ReadAllText(victim));
         Assert.False(Assert.Single(_ledger.Load().Changes).Reverted);
         Assert.Contains(_log, l => l.Contains("refused"));
+        Assert.Empty(_scopes);
+    }
+
+    [Fact]
+    public void Preinstall_entry_through_a_junction_into_an_nvidia_folder_is_refused()
+    {
+        string victim = _tmp.WriteFile(@"nvidia\x.json", "original");
+        _tmp.CreateJunction(@"extracted\link", _tmp.Combine("nvidia"));
+        _ledger.Append(Forged(_tmp.Combine(@"extracted\link\x.json"), victim, live: false));
+
+        var summary = NewEngine().UndoEntries(Log);
+
+        Assert.Equal(1, summary.Failed);
+        Assert.Equal("original", File.ReadAllText(victim));
+        Assert.False(Assert.Single(_ledger.Load().Changes).Reverted);
+        Assert.Empty(_scopes);
+    }
+
+    // OneDrive, a junction to another drive, a mounted folder: where the installer sits is the user's call.
+    [Fact]
+    public void Preinstall_entry_through_a_junction_to_a_normal_folder_is_restored()
+    {
+        string real = _tmp.WriteFile(@"elsewhere\Display.Driver\nv_dispi.inf", "after");
+        _tmp.CreateJunction(@"extracted\link", _tmp.Combine("elsewhere"));
+        string backup = _tmp.WriteFile(@"data\backups\s1\files\nv_dispi.inf", "before");
+        _ledger.Append(new TrackedChange
+        {
+            Kind = ChangeKind.FileModified,
+            IsLiveSystem = false,
+            TargetPath = _tmp.Combine(@"extracted\link\Display.Driver\nv_dispi.inf"),
+            BackupPath = backup,
+            OriginalSha256 = Hashing.Sha256File(backup),
+            AfterSha256 = Hashing.Sha256File(real)
+        });
+
+        var summary = NewEngine().UndoEntries(Log);
+
+        Assert.Equal(1, summary.Restored);
+        Assert.Equal("before", File.ReadAllText(real));
+        Assert.Empty(_scopes);
+    }
+
+    private TrackedChange Restorable(string target, string backupName)
+    {
+        string backup = _tmp.WriteFile(@"data\backups\s1\files\" + backupName, "before");
+        return new TrackedChange
+        {
+            Kind = ChangeKind.FileModified,
+            IsLiveSystem = true,
+            TargetPath = target,
+            BackupPath = backup,
+            OriginalSha256 = Hashing.Sha256File(backup),
+            AfterSha256 = Hashing.Sha256File(target)
+        };
+    }
+
+    // TrustedInstaller goes by where the write really lands, not by how the path reads.
+    [Fact]
+    public void Live_entry_through_a_junction_into_driverstore_gets_trustedinstaller()
+    {
+        string real = _tmp.WriteFile(@"System32\DriverStore\FileRepository\nv_dispi.inf_amd64_x\x.conf", "after");
+        _tmp.CreateJunction(@"nvidia\link", _tmp.Combine(@"System32\DriverStore\FileRepository\nv_dispi.inf_amd64_x"));
+        _ledger.Append(Restorable(_tmp.Combine(@"nvidia\link\x.conf"), "x.conf"));
+
+        var summary = NewEngine().UndoEntries(Log);
+
+        Assert.Equal(1, summary.Restored);
+        Assert.Equal("before", File.ReadAllText(real));
+        Assert.True(Assert.Single(_scopes).Disposed);
+    }
+
+    [Fact]
+    public void Driverstore_path_that_leads_out_of_driverstore_gets_no_trustedinstaller()
+    {
+        string real = _tmp.WriteFile(@"nvidia\real\x.conf", "after");
+        _tmp.CreateJunction(@"System32\DriverStore\FileRepository\nv_dispi.inf_amd64_x\link", _tmp.Combine(@"nvidia\real"));
+        _ledger.Append(Restorable(_tmp.Combine(@"System32\DriverStore\FileRepository\nv_dispi.inf_amd64_x\link\x.conf"), "x.conf"));
+
+        var summary = NewEngine().UndoEntries(Log);
+
+        Assert.Equal(1, summary.Restored);
+        Assert.Equal("before", File.ReadAllText(real));
         Assert.Empty(_scopes);
     }
 
@@ -178,9 +260,9 @@ public sealed class EngineUndoTests : IDisposable
     }
 
     [SymlinkFact]
-    public void Target_that_is_a_symlink_is_refused()
+    public void Target_that_is_a_symlink_into_a_system_folder_is_refused()
     {
-        string victim = _tmp.WriteFile(@"outside\x.json", "original");
+        string victim = _tmp.WriteFile(@"Windows\x.json", "original");
         string link = _tmp.Combine(@"nvidia\x.json");
         Directory.CreateDirectory(Path.GetDirectoryName(link)!);
         File.CreateSymbolicLink(link, victim);
