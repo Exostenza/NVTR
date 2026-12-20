@@ -28,7 +28,14 @@ jobs:
       - name: Coverage summary
         shell: pwsh
         run: |
-          $files = Get-ChildItem coverage -Recurse -Filter coverage.cobertura.xml
+          $files = @()
+          if (Test-Path coverage) {
+            $files = @(Get-ChildItem coverage -Recurse -Filter coverage.cobertura.xml)
+          }
+          if ($files.Count -eq 0) {
+            Write-Host '::warning::No coverage file found'
+            return
+          }
           foreach ($f in $files) {
             $rate = [double]([xml](Get-Content $f.FullName -Raw)).coverage.'line-rate'
             "Line coverage: $(($rate * 100).ToString('N1', [cultureinfo]::InvariantCulture))%" | Add-Content $env:GITHUB_STEP_SUMMARY
@@ -40,10 +47,12 @@ jobs:
           DOTNET_CLI_UI_LANGUAGE: en
         run: |
           $out = dotnet list NVTR.sln package --vulnerable --include-transitive | Out-String
+          $code = $LASTEXITCODE
           Write-Host $out
-          if ($out -match 'has the following vulnerable packages') {
-            Write-Error 'Vulnerable packages found.'
-            exit 1
+          if ($code -ne 0) { throw "dotnet list failed ($code)" }
+          if ($out -match 'has the following vulnerable packages') { throw 'Vulnerable packages found.' }
+          if ($out -notmatch 'no vulnerable packages') {
+            Write-Host '::warning::Could not confirm the vulnerability scan ran (feed unreachable?).'
           }
 
       # Same exe the release workflow ships, kept as a run artifact for testing a branch before tagging.
