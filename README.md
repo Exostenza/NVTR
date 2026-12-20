@@ -12,6 +12,9 @@
   TrustedInstaller rights when modifying `DriverStore\FileRepository`), and
   restarts those NVIDIA services automatically when done.
 
+  A driver or NVIDIA App update puts these files back, so run it again
+  after updating either.
+
 ## 2. Target scopes (Tasks tab)
 
 - **After-Install Only (Live System):** Patches installed NVIDIA files/registry.

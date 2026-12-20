@@ -1374,6 +1374,10 @@ namespace NvidiaTelemetryReducer
 
             summary.LiveSystemModified = _liveSystemModified;
             log($"Completed. Tasks run: {summary.TasksExecuted}, skipped: {summary.TasksSkipped}. Backups: {SessionBackup}", LogSeverity.Header);
+            if (summary.LiveSystemModified)
+            {
+                log("Heads up: a driver or NVIDIA App update puts these files back. Run NVTR again after updating either.", LogSeverity.Info);
+            }
             return summary;
         }
 

@@ -297,7 +297,7 @@
                                 BorderThickness="1"
                                 CornerRadius="2"
                                 Padding="16,12">
-                            <TextBlock Text="Everything NVTR changes is backed up first and can be undone from the Activity Log. The NVIDIA services are stopped while files change and started again after. Needs admin rights; files in DriverStore are written with TrustedInstaller rights."
+                            <TextBlock Text="Everything NVTR changes is backed up first and can be undone from the Activity Log. The NVIDIA services are stopped while files change and started again after. Needs admin rights; files in DriverStore are written with TrustedInstaller rights. A driver or NVIDIA App update puts these files back, so run NVTR again after updating either."
                                        FontSize="12"
                                        Foreground="{StaticResource AccentWarn}"
                                        TextWrapping="Wrap" />
