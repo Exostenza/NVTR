@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.0.5.1] - 2026-12-20
+
+### Fixed
+
+- **Task #6 now also stops `_NvGSTPlugin` in the session container.** On newer drivers (seen on 635.05) that plugin loads in a second NVIDIA container process, which reads its settings from `Parameters\Session` instead of the two places #6 used to write to, so it kept loading. #6 now sets `DisableLoad` there too, and Undo removes it again. Thanks Edward24RD for tracking it down (#21).
+
 ## [0.0.5] - 2026-12-19
 
 A cleanup release: no new tasks. It brings back the safety features from the first version and fixes what was broken.
