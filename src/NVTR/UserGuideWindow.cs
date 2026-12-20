@@ -44,7 +44,7 @@ NVTR EXOSTENZA EDITION™ (v0.0.5.1) — USER GUIDE & FEATURES OVERVIEW
 
 ----------------------------------------
 
-3. TASK REFERENCE (DEFAULTS: 7 OF 10 ON)
+3. TASK REFERENCE (DEFAULTS: 7 OF 9 ON)
 
 Logging Configuration (PRE/POST)
 -  #1 CONF Files (Default: ON)
@@ -78,9 +78,6 @@ Pre-Install .INF Patching (PRE-ONLY — RE-SIGN REQUIRED)
      Sets LogLevel DWORD to 0x00000000, inserts missing LogLevel lines after
      LogFile entries, and patches -r -l # -p to 0. Requires re-signing
      NV_DISP.CAT before installing.
--  #8 INF Inert Flags (Default: OFF)
-     Sets NvSupportNvtopps=0 and NvSupportTelemetry=0 (noted as appearing
-     inert). Requires re-signing NV_DISP.CAT.
 
 Network Telemetry Endpoint (PRE/POST, Admin)
 -  #10 NvTelemetry.json Endpoint Override (Default: ON)
@@ -143,7 +140,7 @@ and avoid editing .INF files unless you plan to re-sign NV_DISP.CAT.
             "NVTR EXOSTENZA EDITION™ (v0.0.5.1) — USER GUIDE & FEATURES OVERVIEW",
             "1. QUICK START (BASIC MODE)",
             "2. TARGET SCOPES (TASKS TAB)",
-            "3. TASK REFERENCE (DEFAULTS: 7 OF 10 ON)",
+            "3. TASK REFERENCE (DEFAULTS: 7 OF 9 ON)",
             "Logging Configuration (PRE/POST)",
             "Component Removal, Plugins & Post-Install Registry (POST-ONLY, Admin)",
             "Pre-Install .INF Patching (PRE-ONLY — RE-SIGN REQUIRED)",

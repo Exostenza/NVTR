@@ -637,22 +637,6 @@
                             </DockPanel>
                         </Border>
 
-                        <!-- Task 8 -->
-                        <Border x:Name="Task8Card" Background="{StaticResource BgCard}" BorderBrush="{StaticResource BorderSubtle}" BorderThickness="1" CornerRadius="2" Padding="16,12" Margin="0,0,0,18">
-                            <DockPanel>
-                                <CheckBox x:Name="Task8Toggle" DockPanel.Dock="Right" Style="{StaticResource NvToggleSwitch}" Tag="8" IsChecked="False" Click="TaskToggle_Click" Margin="16,0,0,0" />
-                                <StackPanel>
-                                    <StackPanel Orientation="Horizontal">
-                                        <TextBlock Text="#8  INF Inert Flags" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource TextPrimary}" />
-                                        <Border Background="#2E1515" CornerRadius="2" Padding="6,1" Margin="8,0,0,0" VerticalAlignment="Center">
-                                            <TextBlock Text="PRE-ONLY • RE-SIGN REQUIRED" FontSize="9" FontWeight="Bold" Foreground="#FF6B6B" />
-                                        </Border>
-                                    </StackPanel>
-                                    <TextBlock Text="Sets NvSupportNvtopps and NvSupportTelemetry to 0 in the .INF (they look like they do nothing). You'll need to re-sign NV_DISP.CAT." FontSize="12" Foreground="{StaticResource TextSecondary}" Margin="0,3,0,0" TextWrapping="Wrap" />
-                                </StackPanel>
-                            </DockPanel>
-                        </Border>
-
                         <!-- SECTION 4 -->
                         <TextBlock Text="NETWORK TELEMETRY ENDPOINT"
                                    FontSize="11"
