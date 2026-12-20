@@ -35,7 +35,15 @@
                                HorizontalAlignment="Center"
                                RenderOptions.BitmapScalingMode="HighQuality"
                                AutomationProperties.Name="NVTR Exostenza Edition™"
-                               ToolTip="NVTR Exostenza Edition™" />
+                               ToolTip="NVTR Exostenza Edition™">
+                            <!-- the art has its own dark square behind it; fading the edges lets it sit on the sidebar instead -->
+                            <Image.OpacityMask>
+                                <RadialGradientBrush Center="0.5,0.5" GradientOrigin="0.5,0.5" RadiusX="0.5" RadiusY="0.5">
+                                    <GradientStop Color="#FF000000" Offset="0.68" />
+                                    <GradientStop Color="#00000000" Offset="1" />
+                                </RadialGradientBrush>
+                            </Image.OpacityMask>
+                        </Image>
                         <TextBlock Text="v0.0.5.1"
                                    FontSize="9.5"
                                    FontWeight="SemiBold"
@@ -93,15 +101,29 @@
                                     Click="OpenBackupButton_Click"
                                     Margin="3,0,0,0" />
                         </UniformGrid>
-                        <TextBlock Text="Dev: Exostenza &amp; Brian (indep-arg)"
-                                   FontSize="10"
-                                   Foreground="{StaticResource TextMuted}"
-                                   HorizontalAlignment="Center" />
-                        <TextBlock Text="Info: m_w_h • v0.0.5.1"
-                                   FontSize="9.5"
+                        <TextBlock FontSize="10"
                                    Foreground="{StaticResource TextMuted}"
                                    HorizontalAlignment="Center"
-                                   Margin="0,2,0,0" />
+                                   TextAlignment="Center"
+                                   LineHeight="15">
+                            <Run Text="by Exostenza &amp; Brian (indep-arg)" />
+                            <LineBreak />
+                            <Run Text="based on " /><Hyperlink NavigateUri="https://www.reddit.com/r/nvidia/comments/1ya4riv/game_ready_studio_driver_62147_faqdiscussion/19u49wxxko6w2/"
+                                       RequestNavigate="SourceLink_RequestNavigate"
+                                       ToolTip="Open m_w_h's guide on r/nvidia">
+                                <Hyperlink.Style>
+                                    <Style TargetType="Hyperlink">
+                                        <Setter Property="Foreground" Value="{StaticResource TextSecondary}" />
+                                        <Setter Property="TextDecorations" Value="{x:Null}" />
+                                        <Style.Triggers>
+                                            <Trigger Property="IsMouseOver" Value="True">
+                                                <Setter Property="Foreground" Value="{StaticResource NvGreen}" />
+                                                <Setter Property="TextDecorations" Value="Underline" />
+                                            </Trigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Hyperlink.Style>m_w_h's guide</Hyperlink>
+                        </TextBlock>
                     </StackPanel>
 
                     <!-- Nav Links -->
