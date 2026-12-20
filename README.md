@@ -3,7 +3,6 @@
 ## 1. Quick start (Basic Mode)
 
 - Launch as Administrator (required for live-system changes).
-- Run NVTR from its own folder, not straight from Downloads.
 - Stay on "Basic Mode" (the top tab on the left).
 - Click "Enable Basic Settings".
 
