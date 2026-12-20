@@ -162,17 +162,27 @@ namespace NvidiaTelemetryReducer
         private bool _revertNeeded;
         private bool _isTrustedInstaller;
         private bool _disposed;
+        private bool _revertFailed;
+        private Action<string, LogSeverity>? _log;
 
         public bool IsActive => _isTrustedInstaller;
 
         private TrustedInstallerScope() { }
 
         public static TrustedInstallerScope TryEnter(Action<string, LogSeverity> log) =>
-            TryEnter(log, name => Process.GetProcessesByName(name).FirstOrDefault());
+            TryEnter(log, FindFirstProcess);
+
+        // One winlogon per session: keep the first, dispose the rest so their handles don't wait for the GC.
+        private static Process? FindFirstProcess(string name)
+        {
+            var all = Process.GetProcessesByName(name);
+            for (int i = 1; i < all.Length; i++) all[i].Dispose();
+            return all.Length > 0 ? all[0] : null;
+        }
 
         internal static TrustedInstallerScope TryEnter(Action<string, LogSeverity> log, Func<string, Process?> findProcess)
         {
-            var scope = new TrustedInstallerScope();
+            var scope = new TrustedInstallerScope { _log = log };
             if (!TelemetryEngine.IsAdmin())
             {
                 log("[TI] Administrator privileges are required to elevate to TrustedInstaller.", LogSeverity.Warning);
@@ -225,7 +235,7 @@ namespace NvidiaTelemetryReducer
                     CloseHandle(sysDupToken);
                 }
             }
-            catch (Exception ex)
+            catch (Exception ex) when (!scope._revertFailed)
             {
                 log($"[TI] Could not elevate to TrustedInstaller: {ex.Message}", LogSeverity.Warning);
                 scope.Dispose();
@@ -347,16 +357,30 @@ namespace NvidiaTelemetryReducer
             if (_disposed) return;
             _disposed = true;
 
-            if (_revertNeeded)
-            {
-                RevertToSelf();
-                _revertNeeded = false;
-            }
             _isTrustedInstaller = false;
-            if (_tiDupTokenHandle != IntPtr.Zero)
+            try
             {
-                CloseHandle(_tiDupTokenHandle);
-                _tiDupTokenHandle = IntPtr.Zero;
+                if (_revertNeeded)
+                {
+                    _revertNeeded = false;
+                    if (!RevertToSelf())
+                    {
+                        int err = Marshal.GetLastWin32Error();
+                        _revertFailed = true;
+                        string msg = $"[TI] RevertToSelf failed (Win32 {err}), this thread may still be impersonating.";
+                        _log?.Invoke(msg, LogSeverity.Error);
+                        // Throw instead of carrying on: the run unwinds through Execute's finally and the services start again.
+                        throw new InvalidOperationException(msg);
+                    }
+                }
+            }
+            finally
+            {
+                if (_tiDupTokenHandle != IntPtr.Zero)
+                {
+                    CloseHandle(_tiDupTokenHandle);
+                    _tiDupTokenHandle = IntPtr.Zero;
+                }
             }
         }
     }
