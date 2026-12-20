@@ -14,7 +14,7 @@ Catches up with the latest version of m_w_h's guide.
 ### Changed
 
 - Undo is harder to trick or break: it checks where a file really is and that its backup is intact before restoring it, and NVTR now tells you if `changes.json` is damaged instead of quietly starting over.
-- The pre-install folder can't be a system folder, an installed program's folder or a whole drive anymore. Other drives, OneDrive and network shares are fine.
+- When you pick the folder with the extracted NVIDIA installer, NVTR now refuses things that clearly aren't one, like `C:\Windows`, `C:\Program Files` or a whole drive such as `D:\`. Installer folders on another drive, OneDrive or a network drive work as before.
 - NVTR won't close while it's applying or undoing changes.
 
 ### Removed
