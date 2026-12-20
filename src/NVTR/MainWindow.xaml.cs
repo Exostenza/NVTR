@@ -655,6 +655,11 @@ namespace NvidiaTelemetryReducer
                 return;
             }
 
+            if (_scope != TargetScope.PreInstallOnly && !WaitForNvidiaAppsClosed())
+            {
+                return;
+            }
+
             // Pre-install only edits an extracted folder, a restore point wouldn't cover anything there.
             if (!_restorePointCreated && _scope != TargetScope.PreInstallOnly)
             {
@@ -715,6 +720,30 @@ namespace NvidiaTelemetryReducer
             }
         }
 
+        // Asks until they're closed or the user gives up. We don't kill them: the user might have unsaved stuff open.
+        private bool WaitForNvidiaAppsClosed()
+        {
+            while (true)
+            {
+                var open = TelemetryEngine.FindOpenNvidiaApps();
+                if (open.Count == 0) return true;
+
+                var answer = MessageBox.Show(this,
+                    $"Please close {string.Join(" and ", open)} first.\n\n" +
+                    "NVTR changes files they use, and while they're open they can lock them or write their own settings back over the changes.\n\n" +
+                    "Close them, then click OK. Cancel stops here.",
+                    "Close NVIDIA apps first",
+                    MessageBoxButton.OKCancel,
+                    MessageBoxImage.Information);
+
+                if (answer != MessageBoxResult.OK)
+                {
+                    AppendLog($"Stopped: {string.Join(" and ", open)} still open.", LogSeverity.Warning);
+                    return false;
+                }
+            }
+        }
+
         private async Task OfferServiceRestartAsync()
         {
             RestartBannerBorder.Visibility = Visibility.Visible;
@@ -742,6 +771,11 @@ namespace NvidiaTelemetryReducer
                 MessageBox.Show(this,
                     "Undo changes NVIDIA files and registry values, so it needs admin rights. Run NVTR as administrator and try again.",
                     "Admin rights needed", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+
+            if (!WaitForNvidiaAppsClosed())
+            {
                 return;
             }
 
