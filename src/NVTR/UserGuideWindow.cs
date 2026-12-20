@@ -109,10 +109,12 @@ Network Telemetry Endpoint (PRE/POST, Admin)
   automatically and reloads on next launch.
 - Persistent log:  %LocalAppData%\NvidiaTelemetryReducer\nvtr.log
   Uses 24-hour timestamps and rotates to nvtr.old.log above 2 MB.
-- Backups:         %Temp%\NvidiaLogReducer_Backup\<yyyyMMdd_HHmmss>\
+- Backups:         %LocalAppData%\NvidiaTelemetryReducer\backups\<yyyyMMdd_HHmmss>\
   Original files are copied under files\ and registry exports under reg\
   before modification. Run the app as Administrator and click
   "Open Backup Folder" (bottom left) to inspect or restore originals.
+  Backups from older versions (kept in %Temp%\NvidiaLogReducer_Backup)
+  are copied here on first launch. The old folder is left as is.
   
 ---------------------
 

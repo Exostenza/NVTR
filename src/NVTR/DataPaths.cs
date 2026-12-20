@@ -1,0 +1,70 @@
+using System;
+using System.IO;
+
+namespace NvidiaTelemetryReducer
+{
+    internal static class DataPaths
+    {
+        private const string AppFolderName = "NvidiaTelemetryReducer";
+        private const string LegacyTempFolderName = "NvidiaLogReducer_Backup";
+        private const string PartialSuffix = ".partial";
+
+        private static string? _dataRoot;
+        private static string? _legacyTempBackupRoot;
+
+        public static string DataRoot => _dataRoot ?? throw NotInitialized();
+        public static string BackupRoot => Path.Combine(DataRoot, "backups");
+        public static string LedgerPath => Path.Combine(DataRoot, "changes.json");
+
+        // v0.0.3 and v0.0.4 kept backups here, where Windows cleanup can wipe them.
+        public static string LegacyTempBackupRoot => _legacyTempBackupRoot ?? throw NotInitialized();
+
+        public static void Initialize(string localAppData, string tempPath)
+        {
+            _dataRoot = Path.Combine(localAppData, AppFolderName);
+            _legacyTempBackupRoot = Path.Combine(tempPath, LegacyTempFolderName);
+        }
+
+        public static int MigrateLegacyTempBackups()
+        {
+            if (!Directory.Exists(LegacyTempBackupRoot)) return 0;
+
+            int copied = 0;
+            foreach (string sessionDir in Directory.EnumerateDirectories(LegacyTempBackupRoot))
+            {
+                string sessionId = Path.GetFileName(sessionDir);
+                string dest = Path.Combine(BackupRoot, sessionId);
+                if (Directory.Exists(dest)) continue;
+
+                // Copy into a .partial folder and rename at the end, so a crash halfway
+                // never leaves something that looks like a finished session.
+                string partial = dest + PartialSuffix;
+                if (Directory.Exists(partial))
+                {
+                    Directory.Delete(partial, recursive: true);
+                }
+
+                CopyDirectory(sessionDir, partial);
+                Directory.Move(partial, dest);
+                copied++;
+            }
+            return copied;
+        }
+
+        private static void CopyDirectory(string source, string dest)
+        {
+            Directory.CreateDirectory(dest);
+            foreach (string file in Directory.EnumerateFiles(source))
+            {
+                File.Copy(file, Path.Combine(dest, Path.GetFileName(file)));
+            }
+            foreach (string dir in Directory.EnumerateDirectories(source))
+            {
+                CopyDirectory(dir, Path.Combine(dest, Path.GetFileName(dir)));
+            }
+        }
+
+        private static InvalidOperationException NotInitialized() =>
+            new("DataPaths.Initialize has to run before anything touches the data folder.");
+    }
+}
