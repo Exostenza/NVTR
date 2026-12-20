@@ -401,13 +401,19 @@ namespace NvidiaTelemetryReducer
         private PluginCleanupMode _activePluginMode = PluginCleanupMode.DisableLoadOnly;
         private string _activeTaskId = "";
 
+        private readonly Func<Action<string, LogSeverity>, ITrustedInstallerScope> _enterTrustedInstaller;
+
         public TelemetryEngine() : this(DataPaths.BackupRoot, new LedgerStore(DataPaths.LedgerPath)) { }
 
-        internal TelemetryEngine(string backupRoot, LedgerStore ledger)
+        internal TelemetryEngine(
+            string backupRoot,
+            LedgerStore ledger,
+            Func<Action<string, LogSeverity>, ITrustedInstallerScope>? enterTrustedInstaller = null)
         {
             BackupRoot = backupRoot;
             SessionBackup = Path.Combine(BackupRoot, SessionId);
             Ledger = ledger;
+            _enterTrustedInstaller = enterTrustedInstaller ?? TrustedInstallerScope.TryEnter;
         }
 
         private static ServiceController[] RefreshServices()
@@ -1435,7 +1441,7 @@ namespace NvidiaTelemetryReducer
                     {
                         // Only the write itself runs as TrustedInstaller. Anything we create in here
                         // (backups, the ledger) would end up owned by TI and we couldn't replace it later.
-                        using (var ti = TrustedInstallerScope.TryEnter(log))
+                        using (var ti = _enterTrustedInstaller(log))
                         {
                             if (!ti.IsActive)
                             {
@@ -1485,7 +1491,7 @@ namespace NvidiaTelemetryReducer
 
                 if (IsDriverStorePath(path) && IsAdmin())
                 {
-                    using (var ti = TrustedInstallerScope.TryEnter(log))
+                    using (var ti = _enterTrustedInstaller(log))
                     {
                         if (!ti.IsActive)
                         {
@@ -1520,6 +1526,252 @@ namespace NvidiaTelemetryReducer
             {
                 log($"[WARN] File locked or access denied: {path} ({ex.Message})", LogSeverity.Warning);
                 return false;
+            }
+        }
+
+        public UndoSummary UndoAllTrackedChanges(Action<string, LogSeverity> log)
+        {
+            bool touchesLiveSystem = Ledger.Load().Changes.Any(c => !c.Reverted && c.IsLiveSystem);
+            List<string> stoppedServices = new();
+            if (touchesLiveSystem && IsAdmin())
+            {
+                // Same reason as apply: the containers keep some of these files locked.
+                stoppedServices = StopNvidiaServices(log);
+            }
+
+            var summary = new UndoSummary();
+            try
+            {
+                summary = UndoEntries(log);
+            }
+            finally
+            {
+                if (stoppedServices.Count > 0)
+                {
+                    StartNvidiaServices(log, stoppedServices);
+                    summary.ServicesRestarted = true;
+                }
+            }
+            return summary;
+        }
+
+        internal UndoSummary UndoEntries(Action<string, LogSeverity> log)
+        {
+            var summary = new UndoSummary();
+            var pending = Ledger.Load().Changes
+                .Where(c => !c.Reverted)
+                .OrderByDescending(c => c.Sequence)
+                .ToList();
+
+            if (pending.Count == 0)
+            {
+                log("[UNDO] Nothing to undo, every tracked change is already reverted.", LogSeverity.Info);
+                return summary;
+            }
+
+            log($"[UNDO] Rolling back {pending.Count} tracked change(s), newest first...", LogSeverity.Header);
+
+            foreach (var entry in pending)
+            {
+                try
+                {
+                    if (entry.Kind is ChangeKind.FileModified or ChangeKind.FileDeleted)
+                    {
+                        UndoFileEntry(entry, summary, log);
+                    }
+                    else if (entry.Kind == ChangeKind.RegistryValueSet)
+                    {
+                        UndoRegistryEntry(entry, summary, log);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    summary.Failed++;
+                    log($"[UNDO] [ERROR] #{entry.Sequence} ({entry.Kind}) failed: {ex.Message}", LogSeverity.Error);
+                }
+            }
+
+            log($"[UNDO] Done. Restored: {summary.Restored}, already original: {summary.AlreadyOriginal}, " +
+                $"skipped (changed since NVTR wrote them): {summary.SkippedExternal}, failed: {summary.Failed}.", LogSeverity.Header);
+            return summary;
+        }
+
+        private void UndoFileEntry(TrackedChange entry, UndoSummary summary, Action<string, LogSeverity> log)
+        {
+            string target = entry.TargetPath ?? "";
+            string backup = entry.BackupPath ?? "";
+            if (target.Length == 0 || backup.Length == 0)
+            {
+                summary.Failed++;
+                log($"[UNDO] [ERROR] #{entry.Sequence} has no target or backup path in the ledger.", LogSeverity.Error);
+                return;
+            }
+
+            string? currentHash = File.Exists(target) ? Hashing.Sha256File(target) : null;
+            switch (UndoPlanner.ForFile(entry, File.Exists(backup), currentHash))
+            {
+                case UndoAction.FailMissingBackup:
+                    summary.Failed++;
+                    log($"[UNDO] [ERROR] #{entry.Sequence} can't restore '{target}': backup file is missing ({backup}).", LogSeverity.Error);
+                    return;
+
+                case UndoAction.AlreadyOriginal:
+                    Ledger.MarkReverted(entry.Sequence, "Already matched original hash.");
+                    summary.AlreadyOriginal++;
+                    log($"[UNDO] #{entry.Sequence} already original: {target}", LogSeverity.Info);
+                    return;
+
+                case UndoAction.SkipChangedExternally:
+                    summary.SkippedExternal++;
+                    log(currentHash == null
+                        ? $"[UNDO] [WARN] #{entry.Sequence} skipped: '{target}' no longer exists (driver/app removed or updated it)."
+                        : $"[UNDO] [WARN] #{entry.Sequence} skipped: '{target}' changed since NVTR wrote it (new driver or edited by hand).",
+                        LogSeverity.Warning);
+                    return;
+            }
+
+            if (IsDriverStorePath(target))
+            {
+                using (var ti = _enterTrustedInstaller(log))
+                {
+                    if (!ti.IsActive)
+                    {
+                        summary.Failed++;
+                        log($"[UNDO] [ERROR] #{entry.Sequence} not restored: couldn't get TrustedInstaller rights for '{target}'.", LogSeverity.Error);
+                        return;
+                    }
+                    RestoreFromBackup(entry, target, backup);
+                }
+            }
+            else
+            {
+                RestoreFromBackup(entry, target, backup);
+            }
+
+            // Ledger write and the re-hash stay outside the TI scope, same as apply.
+            string restoredHash = Hashing.Sha256File(target);
+            if (!string.Equals(restoredHash, entry.OriginalSha256, StringComparison.OrdinalIgnoreCase))
+            {
+                summary.Failed++;
+                log($"[UNDO] [ERROR] #{entry.Sequence} restored '{target}' but its hash doesn't match the original.", LogSeverity.Error);
+                return;
+            }
+
+            Ledger.MarkReverted(entry.Sequence, "Restored from backup.");
+            summary.Restored++;
+            if (entry.IsLiveSystem) summary.LiveSystemModified = true;
+            log($"[UNDO] #{entry.Sequence} restored '{target}' (session {entry.SessionId}).", LogSeverity.Success);
+        }
+
+        private static void RestoreFromBackup(TrackedChange entry, string target, string backup)
+        {
+            if (File.Exists(target))
+            {
+                var attrs = File.GetAttributes(target);
+                if ((attrs & FileAttributes.ReadOnly) != 0)
+                {
+                    File.SetAttributes(target, attrs & ~FileAttributes.ReadOnly);
+                }
+            }
+            else
+            {
+                string? parent = Path.GetDirectoryName(target);
+                if (!string.IsNullOrEmpty(parent)) Directory.CreateDirectory(parent);
+            }
+
+            File.Copy(backup, target, overwrite: true);
+            if (entry.OriginalAttributes.HasValue)
+            {
+                try { File.SetAttributes(target, entry.OriginalAttributes.Value); } catch { }
+            }
+        }
+
+        private void UndoRegistryEntry(TrackedChange entry, UndoSummary summary, Action<string, LogSeverity> log)
+        {
+            string subKeyPath = entry.RegistrySubKey ?? "";
+            string valueName = entry.RegistryValueName ?? "";
+            if (subKeyPath.Length == 0 || valueName.Length == 0)
+            {
+                summary.Failed++;
+                log($"[UNDO] [ERROR] #{entry.Sequence} registry record is incomplete.", LogSeverity.Error);
+                return;
+            }
+
+            string? currentKind = null;
+            string? currentData = null;
+            using (var key = Registry.LocalMachine.OpenSubKey(subKeyPath, writable: false))
+            {
+                object? value = key?.GetValue(valueName, null, RegistryValueOptions.DoNotExpandEnvironmentNames);
+                if (value != null)
+                {
+                    var kind = key!.GetValueKind(valueName);
+                    currentKind = kind.ToString();
+                    currentData = RegistryValues.Serialize(value, kind);
+                }
+            }
+
+            string where = $@"HKLM\{subKeyPath}\{valueName}";
+            switch (UndoPlanner.ForRegistry(entry, currentKind, currentData))
+            {
+                case UndoAction.AlreadyOriginal:
+                    if (entry.KeyCreated) TryDeleteEmptySubKey(subKeyPath, log);
+                    Ledger.MarkReverted(entry.Sequence, "Already matched original registry state.");
+                    summary.AlreadyOriginal++;
+                    log($"[UNDO] #{entry.Sequence} already original: {where}", LogSeverity.Info);
+                    return;
+
+                case UndoAction.SkipChangedExternally:
+                    summary.SkippedExternal++;
+                    log($"[UNDO] [WARN] #{entry.Sequence} skipped: {where} changed since NVTR wrote it " +
+                        $"(now {currentKind ?? "<absent>"}:{currentData}, NVTR wrote {entry.NewValueKind}:{entry.NewValueData}).", LogSeverity.Warning);
+                    return;
+            }
+
+            using (var key = Registry.LocalMachine.OpenSubKey(subKeyPath, writable: true))
+            {
+                if (key == null)
+                {
+                    summary.Failed++;
+                    log($"[UNDO] [ERROR] #{entry.Sequence} couldn't open HKLM\\{subKeyPath} for writing.", LogSeverity.Error);
+                    return;
+                }
+
+                if (entry.ValueExistedBefore)
+                {
+                    var prevKind = Enum.Parse<RegistryValueKind>(entry.PreviousValueKind!, ignoreCase: true);
+                    key.SetValue(valueName, RegistryValues.Deserialize(entry.PreviousValueData!, prevKind), prevKind);
+                }
+                else
+                {
+                    key.DeleteValue(valueName, throwOnMissingValue: false);
+                }
+            }
+
+            if (entry.KeyCreated) TryDeleteEmptySubKey(subKeyPath, log);
+            Ledger.MarkReverted(entry.Sequence, entry.ValueExistedBefore
+                ? $"Restored {entry.PreviousValueKind}={entry.PreviousValueData}"
+                : "Deleted value NVTR added.");
+            summary.Restored++;
+            summary.LiveSystemModified = true;
+            log(entry.ValueExistedBefore
+                ? $"[UNDO] #{entry.Sequence} restored {where} -> ({entry.PreviousValueKind}) {entry.PreviousValueData}"
+                : $"[UNDO] #{entry.Sequence} removed {where} (NVTR added it).", LogSeverity.Success);
+        }
+
+        private static void TryDeleteEmptySubKey(string subKeyPath, Action<string, LogSeverity> log)
+        {
+            try
+            {
+                using (var check = Registry.LocalMachine.OpenSubKey(subKeyPath))
+                {
+                    if (check == null || check.ValueCount > 0 || check.SubKeyCount > 0) return;
+                }
+                Registry.LocalMachine.DeleteSubKey(subKeyPath, throwOnMissingSubKey: false);
+                log($"[UNDO] Removed empty key NVTR created: HKLM\\{subKeyPath}", LogSeverity.Info);
+            }
+            catch (Exception ex)
+            {
+                log($"[UNDO] [WARN] Couldn't remove empty key HKLM\\{subKeyPath}: {ex.Message}", LogSeverity.Warning);
             }
         }
 
@@ -1606,7 +1858,7 @@ namespace NvidiaTelemetryReducer
             log($"Summary: {changed} .CONF file(s) updated.", LogSeverity.Info);
         }
 
-        private void RunTask2Json(List<string> roots, Action<string, LogSeverity> log)
+        internal void RunTask2Json(List<string> roots, Action<string, LogSeverity> log)
         {
             int changed = 0;
             var rxInsert = new Regex(
@@ -1925,7 +2177,7 @@ namespace NvidiaTelemetryReducer
             return true;
         }
 
-        private void RunTask10TelemetryEndpoint(List<string> roots, Action<string, LogSeverity> log)
+        internal void RunTask10TelemetryEndpoint(List<string> roots, Action<string, LogSeverity> log)
         {
             int changed = 0;
             foreach (string f in EnumerateFilesSafe(roots, "NvTelemetry.json"))
