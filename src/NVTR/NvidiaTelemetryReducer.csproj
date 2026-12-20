@@ -10,12 +10,12 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Assets\nvtr.ico</ApplicationIcon>
     <AssemblyName>NvidiaTelemetryReducer</AssemblyName>
-    <Version>0.0.5.1</Version>
-    <AssemblyVersion>0.0.5.1</AssemblyVersion>
-    <FileVersion>0.0.5.1</FileVersion>
-    <InformationalVersion>0.0.5.1</InformationalVersion>
+    <Version>0.0.6</Version>
+    <AssemblyVersion>0.0.6</AssemblyVersion>
+    <FileVersion>0.0.6</FileVersion>
+    <InformationalVersion>0.0.6</InformationalVersion>
     <Product>NVTR Exostenza Edition™</Product>
-    <Description>NVIDIA App &amp; Driver Telemetry Reducer (v0.0.5.1)</Description>
+    <Description>NVIDIA App &amp; Driver Telemetry Reducer (v0.0.6)</Description>
     <Copyright>Copyright (C) 2026 Exostenza and Brian (indep-arg)</Copyright>
   </PropertyGroup>
 
