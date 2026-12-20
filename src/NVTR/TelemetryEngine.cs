@@ -77,6 +77,13 @@ namespace NvidiaTelemetryReducer
         public int TasksSkipped { get; set; }
     }
 
+    // The thread may still be impersonating SYSTEM/TrustedInstaller. Nothing per-item should swallow this:
+    // it has to unwind the whole run (Execute's finally still starts the services again).
+    internal sealed class TrustedInstallerRevertException : Exception
+    {
+        public TrustedInstallerRevertException(string message) : base(message) { }
+    }
+
     internal interface ITrustedInstallerScope : IDisposable
     {
         bool IsActive { get; }
@@ -162,7 +169,6 @@ namespace NvidiaTelemetryReducer
         private bool _revertNeeded;
         private bool _isTrustedInstaller;
         private bool _disposed;
-        private bool _revertFailed;
         private Action<string, LogSeverity>? _log;
 
         public bool IsActive => _isTrustedInstaller;
@@ -235,7 +241,7 @@ namespace NvidiaTelemetryReducer
                     CloseHandle(sysDupToken);
                 }
             }
-            catch (Exception ex) when (!scope._revertFailed)
+            catch (Exception ex) when (ex is not TrustedInstallerRevertException)
             {
                 log($"[TI] Could not elevate to TrustedInstaller: {ex.Message}", LogSeverity.Warning);
                 scope.Dispose();
@@ -366,11 +372,10 @@ namespace NvidiaTelemetryReducer
                     if (!RevertToSelf())
                     {
                         int err = Marshal.GetLastWin32Error();
-                        _revertFailed = true;
                         string msg = $"[TI] RevertToSelf failed (Win32 {err}), this thread may still be impersonating.";
                         _log?.Invoke(msg, LogSeverity.Error);
                         // Throw instead of carrying on: the run unwinds through Execute's finally and the services start again.
-                        throw new InvalidOperationException(msg);
+                        throw new TrustedInstallerRevertException(msg);
                     }
                 }
             }
@@ -455,6 +460,7 @@ namespace NvidiaTelemetryReducer
         private readonly Func<Action<string, LogSeverity>, ITrustedInstallerScope> _enterTrustedInstaller;
         private readonly Func<UndoTargets> _undoTargets;
         private readonly string _driverStoreRoot;
+        private readonly Func<bool> _isAdmin;
 
         public TelemetryEngine() : this(DataPaths.BackupRoot, new LedgerStore(DataPaths.LedgerPath)) { }
 
@@ -463,7 +469,8 @@ namespace NvidiaTelemetryReducer
             LedgerStore ledger,
             Func<Action<string, LogSeverity>, ITrustedInstallerScope>? enterTrustedInstaller = null,
             Func<UndoTargets>? undoTargets = null,
-            string? driverStoreRoot = null)
+            string? driverStoreRoot = null,
+            Func<bool>? isAdmin = null)
         {
             BackupRoot = backupRoot;
             SessionBackup = Path.Combine(BackupRoot, SessionId);
@@ -471,6 +478,7 @@ namespace NvidiaTelemetryReducer
             _enterTrustedInstaller = enterTrustedInstaller ?? TrustedInstallerScope.TryEnter;
             _undoTargets = undoTargets ?? DefaultUndoTargets;
             _driverStoreRoot = Path.GetFullPath(driverStoreRoot ?? Path.Combine(Environment.SystemDirectory, "DriverStore", "FileRepository"));
+            _isAdmin = isAdmin ?? IsAdmin;
         }
 
         private UndoTargets DefaultUndoTargets()
@@ -1615,48 +1623,79 @@ namespace NvidiaTelemetryReducer
                     string origHash = Hashing.Sha256File(path);
                     string backupPath = BackupFile(path, origHash);
 
-                    if (IsDriverStorePath(path) && IsAdmin())
+                    bool written = false;
+                    try
                     {
-                        // Only the write itself runs as TrustedInstaller. Anything we create in here
-                        // (backups, the ledger) would end up owned by TI and we couldn't replace it later.
-                        using (var ti = _enterTrustedInstaller(log))
+                        if (IsDriverStorePath(path) && _isAdmin())
                         {
-                            if (!ti.IsActive)
+                            // Only the write itself runs as TrustedInstaller. Anything we create in here
+                            // (backups, the ledger) would end up owned by TI and we couldn't replace it later.
+                            using (var ti = _enterTrustedInstaller(log))
                             {
-                                log($"[WARN] Writing '{path}' without TrustedInstaller rights may fail with Access Denied.", LogSeverity.Warning);
+                                if (!ti.IsActive)
+                                {
+                                    log($"[WARN] Writing '{path}' without TrustedInstaller rights may fail with Access Denied.", LogSeverity.Warning);
+                                }
+                                File.WriteAllText(path, updated, detectedEncoding);
+                                written = true;
                             }
+                        }
+                        else
+                        {
                             File.WriteAllText(path, updated, detectedEncoding);
+                            written = true;
                         }
                     }
-                    else
+                    catch (TrustedInstallerRevertException) when (written)
                     {
-                        File.WriteAllText(path, updated, detectedEncoding);
+                        // The write landed and then the revert failed: the run stops, but the change has to be tracked.
+                        TryRecordFileChange(ChangeKind.FileModified, path, backupPath, origHash, origAttrs, log);
+                        throw;
                     }
 
-                    bool isLive = IsPathUnderAfterInstall(path);
-                    if (isLive)
-                    {
-                        _liveSystemModified = true;
-                    }
-
-                    RecordChange(new TrackedChange
-                    {
-                        Kind = ChangeKind.FileModified,
-                        IsLiveSystem = isLive,
-                        TargetPath = Path.GetFullPath(path),
-                        BackupPath = backupPath,
-                        OriginalSha256 = origHash,
-                        AfterSha256 = Hashing.Sha256File(path),
-                        OriginalAttributes = origAttrs
-                    });
+                    RecordFileChange(ChangeKind.FileModified, path, backupPath, origHash, origAttrs);
                     return true;
                 }
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not TrustedInstallerRevertException)
             {
                 log($"[WARN] Could not process '{path}': {ex.Message}", LogSeverity.Warning);
             }
             return false;
+        }
+
+        private void RecordFileChange(ChangeKind kind, string path, string backupPath, string origHash, FileAttributes origAttrs)
+        {
+            bool isLive = IsPathUnderAfterInstall(path);
+            if (isLive)
+            {
+                _liveSystemModified = true;
+            }
+
+            RecordChange(new TrackedChange
+            {
+                Kind = kind,
+                IsLiveSystem = isLive,
+                TargetPath = Path.GetFullPath(path),
+                BackupPath = backupPath,
+                OriginalSha256 = origHash,
+                AfterSha256 = kind == ChangeKind.FileModified ? Hashing.Sha256File(path) : null,
+                OriginalAttributes = origAttrs
+            });
+        }
+
+        // For the path where an exception is already on its way out: a failed ledger write mustn't hide it.
+        private void TryRecordFileChange(ChangeKind kind, string path, string backupPath, string origHash,
+            FileAttributes origAttrs, Action<string, LogSeverity> log)
+        {
+            try
+            {
+                RecordFileChange(kind, path, backupPath, origHash, origAttrs);
+            }
+            catch (Exception ex)
+            {
+                log($"[ERROR] '{path}' was changed but the ledger entry couldn't be written: {ex.Message}", LogSeverity.Error);
+            }
         }
 
         private bool TryDeleteFileWithRetry(string path, Action<string, LogSeverity> log)
@@ -1667,37 +1706,34 @@ namespace NvidiaTelemetryReducer
                 string origHash = Hashing.Sha256File(path);
                 string backupPath = BackupFile(path, origHash);
 
-                if (IsDriverStorePath(path) && IsAdmin())
+                bool deleted = false;
+                try
                 {
-                    using (var ti = _enterTrustedInstaller(log))
+                    if (IsDriverStorePath(path) && _isAdmin())
                     {
-                        if (!ti.IsActive)
+                        using (var ti = _enterTrustedInstaller(log))
                         {
-                            log($"[WARN] Deleting '{path}' without TrustedInstaller rights may fail with Access Denied.", LogSeverity.Warning);
+                            if (!ti.IsActive)
+                            {
+                                log($"[WARN] Deleting '{path}' without TrustedInstaller rights may fail with Access Denied.", LogSeverity.Warning);
+                            }
+                            File.Delete(path);
+                            deleted = true;
                         }
+                    }
+                    else
+                    {
                         File.Delete(path);
+                        deleted = true;
                     }
                 }
-                else
+                catch (TrustedInstallerRevertException) when (deleted)
                 {
-                    File.Delete(path);
+                    TryRecordFileChange(ChangeKind.FileDeleted, path, backupPath, origHash, origAttrs, log);
+                    throw;
                 }
 
-                bool isLive = IsPathUnderAfterInstall(path);
-                if (isLive)
-                {
-                    _liveSystemModified = true;
-                }
-
-                RecordChange(new TrackedChange
-                {
-                    Kind = ChangeKind.FileDeleted,
-                    IsLiveSystem = isLive,
-                    TargetPath = Path.GetFullPath(path),
-                    BackupPath = backupPath,
-                    OriginalSha256 = origHash,
-                    OriginalAttributes = origAttrs
-                });
+                RecordFileChange(ChangeKind.FileDeleted, path, backupPath, origHash, origAttrs);
                 return true;
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -1762,7 +1798,7 @@ namespace NvidiaTelemetryReducer
                         UndoRegistryEntry(entry, targets, summary, log);
                     }
                 }
-                catch (Exception ex)
+                catch (Exception ex) when (ex is not TrustedInstallerRevertException)
                 {
                     summary.Failed++;
                     log($"[UNDO] [ERROR] #{entry.Sequence} ({entry.Kind}) failed: {ex.Message}", LogSeverity.Error);
