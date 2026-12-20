@@ -129,8 +129,20 @@ namespace NvidiaTelemetryReducer
             if (c.IsLiveSystem)
             {
                 // Only where the roots really are counts here: a path through a junction never contains the junction.
-                var live = t.LiveRoots.Select(r => (Root: r, Final: finalPath(r) ?? r)).ToList();
-                if (!live.Any(r => IsUnder(final, r.Final))) return "target really lands outside the NVIDIA folders";
+                // A root that can't be resolved or really is a whole drive can't vouch for anything.
+                if (IsDriveRoot(Path.GetDirectoryName(final) ?? final)) return "target really lands in a drive root";
+                var resolved = t.LiveRoots
+                    .Select(r => (Root: r, Final: finalPath(r)))
+                    .Where(r => r.Final != null)
+                    .Select(r => (r.Root, Final: r.Final!))
+                    .ToList();
+                var live = resolved.Where(r => !IsDriveRoot(r.Final)).ToList();
+                if (!live.Any(r => IsUnder(final, r.Final)))
+                {
+                    return resolved.Any(r => IsUnder(final, r.Final))
+                        ? "target really lands in a whole drive through a redirected NVIDIA folder"
+                        : "target really lands outside the NVIDIA folders";
+                }
 
                 // Some live roots are the user's (%LocalAppData%\NVIDIA): swapped for a junction they'd lead anywhere,
                 // including another live root. Landing in a system folder is only fine through a live root that is

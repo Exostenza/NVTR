@@ -199,4 +199,56 @@ public sealed class UndoTrustTests
     public void Watchdog_parameters_with_extra_arguments_are_refused() =>
         Refused(Reg(Svc + @"\Parameters\LocalSystem\Watchdog\Session", "Parameters",
             "-r -l 0 -p 5", prevData: "-r -l 4 -p 5 --load C:\\evil.dll", kind: "String"));
+
+    // Where undo's write really lands, with the resolver swapped for a map so nothing touches the disk.
+    private const string UserRoot = @"C:\Users\u\AppData\Local\NVIDIA";
+    private const string SystemRoot = @"C:\ProgramData\NVIDIA Corporation";
+
+    private static readonly UndoTargets FinalTargets = new(
+        Backups,
+        new[] { SystemRoot, UserRoot },
+        new[] { @"C:\Windows", @"C:\Program Files", @"C:\Program Files (x86)", @"C:\ProgramData" });
+
+    private static Func<string, string?> Resolver(params (string From, string? To)[] map) => path =>
+    {
+        foreach (var (from, to) in map)
+        {
+            if (path.Equals(from, StringComparison.OrdinalIgnoreCase)) return to;
+            if (to != null && path.StartsWith(from + "\\", StringComparison.OrdinalIgnoreCase)) return to.TrimEnd('\\') + path[from.Length..];
+        }
+        return path;
+    };
+
+    private static string? WhyFinal(string target, Func<string, string?> resolver) =>
+        UndoPlanner.WhyFinalTargetRefused(File(target), FinalTargets, resolver);
+
+    [Fact]
+    public void Live_target_with_nothing_redirected_is_trusted() =>
+        Assert.Null(WhyFinal(UserRoot + @"\x.json", Resolver()));
+
+    // A root that can't be resolved can't vouch for anything: comparing it as written would always match.
+    [Fact]
+    public void Live_root_that_cant_be_resolved_doesnt_count()
+    {
+        var resolver = Resolver((UserRoot, null));
+        Assert.NotNull(WhyFinal(UserRoot + @"\x.json", resolver));
+    }
+
+    [Fact]
+    public void Unresolvable_system_live_root_doesnt_let_a_target_into_a_system_folder()
+    {
+        var resolver = Resolver((SystemRoot, null));
+        Assert.NotNull(WhyFinal(SystemRoot + @"\x.json", resolver));
+    }
+
+    [Theory]
+    [InlineData(@"\x.json")]
+    [InlineData(@"\sub\x.json")]
+    public void Live_root_that_really_is_a_whole_drive_is_refused(string rest) =>
+        Assert.NotNull(WhyFinal(UserRoot + rest, Resolver((UserRoot, @"X:\"))));
+
+    // A user root sent to a whole drive mustn't take the installed folders down with it.
+    [Fact]
+    public void Entry_in_a_system_live_root_still_passes_when_another_root_is_a_whole_drive() =>
+        Assert.Null(WhyFinal(SystemRoot + @"\x.json", Resolver((UserRoot, @"C:\"))));
 }
