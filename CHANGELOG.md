@@ -1,5 +1,19 @@
 # Changelog
 
+## [Unreleased]
+
+Catches up with the latest version of m_w_h's guide.
+
+### Added
+
+- Task #2 now also sets `"level": "debug"` to `"error"` in NVIDIA App's `product-config.json` (found by u/TRTSC).
+- Before applying or undoing changes on the installed driver/app, NVTR asks you to close NVIDIA App and the NVIDIA Control Panel if they're open. While open they can lock their files or write their own settings back over the changes.
+- A reminder that driver and NVIDIA App updates put these files back, so NVTR needs to run again after updating either.
+
+### Removed
+
+- Task #8 (INF inert flags). m_w_h took `NvSupportNvtopps` / `NvSupportTelemetry` out of the guide since they don't do anything, and changing them meant re-signing `NV_DISP.CAT` for nothing. The other task numbers stay the same.
+
 ## [0.0.5.1] - 2026-12-20
 
 ### Fixed

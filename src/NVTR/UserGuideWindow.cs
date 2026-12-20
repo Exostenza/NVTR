@@ -32,6 +32,8 @@ NVTR EXOSTENZA EDITION™ (v0.0.5.1) — USER GUIDE & FEATURES OVERVIEW
    (which can lock files), applies changes (temporarily elevating to
    TrustedInstaller rights when modifying DriverStore\FileRepository), and
    restarts those NVIDIA services automatically when done.
+- A driver or NVIDIA App update puts these files back, so run it again
+  after updating either.
    
 ----------------------------
 
