@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
@@ -369,15 +370,21 @@ namespace NvidiaTelemetryReducer
 
         public List<TaskItem> Tasks { get; } = CreateDefaultTasks();
 
+        public LedgerStore Ledger { get; }
+
         private bool _liveSystemModified;
         private string _activePreInstallPath = "";
         private TargetScope _activeScope = TargetScope.AfterInstallOnly;
         private PluginCleanupMode _activePluginMode = PluginCleanupMode.DisableLoadOnly;
+        private string _activeTaskId = "";
 
-        public TelemetryEngine()
+        public TelemetryEngine() : this(DataPaths.BackupRoot, new LedgerStore(DataPaths.LedgerPath)) { }
+
+        internal TelemetryEngine(string backupRoot, LedgerStore ledger)
         {
-            BackupRoot = DataPaths.BackupRoot;
+            BackupRoot = backupRoot;
             SessionBackup = Path.Combine(BackupRoot, SessionId);
+            Ledger = ledger;
         }
 
         private static ServiceController[] RefreshServices()
@@ -1196,6 +1203,7 @@ namespace NvidiaTelemetryReducer
                 foreach (var t in options.SelectedTasks)
                 {
                     log($"--- Running #{t.Id}: {t.Name} ---", LogSeverity.Header);
+                    _activeTaskId = t.Id;
                     switch (t.Id)
                     {
                         case "1":  RunTask1Conf(roots, log); summary.TasksExecuted++; break;
@@ -1213,6 +1221,7 @@ namespace NvidiaTelemetryReducer
             }
             finally
             {
+                _activeTaskId = "";
                 if (stoppedServices.Count > 0)
                 {
                     StartNvidiaServices(log, stoppedServices);
@@ -1262,10 +1271,8 @@ namespace NvidiaTelemetryReducer
             return true;
         }
 
-        private void BackupFile(string filePath)
+        private string BackupFile(string filePath, string originalSha256)
         {
-            if (!File.Exists(filePath)) return;
-
             string fullPath = Path.GetFullPath(filePath);
             string relativeHierarchy;
 
@@ -1286,10 +1293,20 @@ namespace NvidiaTelemetryReducer
                 Directory.CreateDirectory(destDir);
             }
 
-            if (!File.Exists(dest))
+            // Same file can get changed twice in one run (NvTelemetry.json is hit by #2 and #10).
+            // The second change needs a backup of what #2 left, not #2's backup, or undo restores the wrong thing.
+            string candidate = dest;
+            for (int n = 2; File.Exists(candidate); n++)
             {
-                File.Copy(fullPath, dest, overwrite: false);
+                if (string.Equals(Hashing.Sha256File(candidate), originalSha256, StringComparison.OrdinalIgnoreCase))
+                {
+                    return candidate;
+                }
+                candidate = $"{dest}.{n}";
             }
+
+            File.Copy(fullPath, candidate, overwrite: false);
+            return candidate;
         }
 
         private void BackupRegistryKey(string hkLmSubKey)
@@ -1387,26 +1404,44 @@ namespace NvidiaTelemetryReducer
                 string updated = transform(raw);
                 if (!string.Equals(raw, updated, StringComparison.Ordinal))
                 {
-                    BackupFile(path);
+                    var origAttrs = File.GetAttributes(path);
+                    string origHash = Hashing.Sha256File(path);
+                    string backupPath = BackupFile(path, origHash);
 
                     if (IsDriverStorePath(path) && IsAdmin())
                     {
-                        using var ti = TrustedInstallerScope.TryEnter(log);
-                        if (!ti.IsActive)
+                        // Only the write itself runs as TrustedInstaller. Anything we create in here
+                        // (backups, the ledger) would end up owned by TI and we couldn't replace it later.
+                        using (var ti = TrustedInstallerScope.TryEnter(log))
                         {
-                            log($"[WARN] Writing '{path}' without TrustedInstaller rights may fail with Access Denied.", LogSeverity.Warning);
+                            if (!ti.IsActive)
+                            {
+                                log($"[WARN] Writing '{path}' without TrustedInstaller rights may fail with Access Denied.", LogSeverity.Warning);
+                            }
+                            File.WriteAllText(path, updated, detectedEncoding);
                         }
-                        File.WriteAllText(path, updated, detectedEncoding);
                     }
                     else
                     {
                         File.WriteAllText(path, updated, detectedEncoding);
                     }
 
-                    if (IsPathUnderAfterInstall(path))
+                    bool isLive = IsPathUnderAfterInstall(path);
+                    if (isLive)
                     {
                         _liveSystemModified = true;
                     }
+
+                    RecordChange(new TrackedChange
+                    {
+                        Kind = ChangeKind.FileModified,
+                        IsLiveSystem = isLive,
+                        TargetPath = Path.GetFullPath(path),
+                        BackupPath = backupPath,
+                        OriginalSha256 = origHash,
+                        AfterSha256 = Hashing.Sha256File(path),
+                        OriginalAttributes = origAttrs
+                    });
                     return true;
                 }
             }
@@ -1421,26 +1456,41 @@ namespace NvidiaTelemetryReducer
         {
             try
             {
-                BackupFile(path);
+                var origAttrs = File.GetAttributes(path);
+                string origHash = Hashing.Sha256File(path);
+                string backupPath = BackupFile(path, origHash);
 
                 if (IsDriverStorePath(path) && IsAdmin())
                 {
-                    using var ti = TrustedInstallerScope.TryEnter(log);
-                    if (!ti.IsActive)
+                    using (var ti = TrustedInstallerScope.TryEnter(log))
                     {
-                        log($"[WARN] Deleting '{path}' without TrustedInstaller rights may fail with Access Denied.", LogSeverity.Warning);
+                        if (!ti.IsActive)
+                        {
+                            log($"[WARN] Deleting '{path}' without TrustedInstaller rights may fail with Access Denied.", LogSeverity.Warning);
+                        }
+                        File.Delete(path);
                     }
-                    File.Delete(path);
                 }
                 else
                 {
                     File.Delete(path);
                 }
 
-                if (IsPathUnderAfterInstall(path))
+                bool isLive = IsPathUnderAfterInstall(path);
+                if (isLive)
                 {
                     _liveSystemModified = true;
                 }
+
+                RecordChange(new TrackedChange
+                {
+                    Kind = ChangeKind.FileDeleted,
+                    IsLiveSystem = isLive,
+                    TargetPath = Path.GetFullPath(path),
+                    BackupPath = backupPath,
+                    OriginalSha256 = origHash,
+                    OriginalAttributes = origAttrs
+                });
                 return true;
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -1450,7 +1500,75 @@ namespace NvidiaTelemetryReducer
             }
         }
 
-        private void RunTask1Conf(List<string> roots, Action<string, LogSeverity> log)
+        private void RecordChange(TrackedChange change)
+        {
+            change.SessionId = SessionId;
+            change.TimestampLocal = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff", CultureInfo.InvariantCulture);
+            change.TaskId = _activeTaskId;
+            Ledger.Append(change);
+        }
+
+        private bool SetTrackedRegistryValue(string subKeyPath, string valueName, object newValue, RegistryValueKind newKind, Action<string, LogSeverity> log)
+        {
+            bool keyCreated;
+            bool valueExisted = false;
+            RegistryValueKind prevKind = RegistryValueKind.None;
+            string? prevData = null;
+
+            using (var existingKey = Registry.LocalMachine.OpenSubKey(subKeyPath, writable: false))
+            {
+                keyCreated = existingKey == null;
+                object? prevObj = existingKey?.GetValue(valueName, null, RegistryValueOptions.DoNotExpandEnvironmentNames);
+                if (prevObj != null)
+                {
+                    valueExisted = true;
+                    prevKind = existingKey!.GetValueKind(valueName);
+                    prevData = RegistryValues.Serialize(prevObj, prevKind);
+                }
+            }
+
+            string newData = RegistryValues.Serialize(newValue, newKind);
+            if (valueExisted && prevKind == newKind && string.Equals(prevData, newData, StringComparison.Ordinal))
+            {
+                log($"[REG] Already set: HKLM\\{subKeyPath}\\{valueName} = ({newKind}) {newData}", LogSeverity.Info);
+                return false;
+            }
+
+            if (!keyCreated)
+            {
+                BackupRegistryKey(subKeyPath);
+            }
+
+            using (var writeKey = Registry.LocalMachine.CreateSubKey(subKeyPath, writable: true))
+            {
+                if (writeKey == null)
+                {
+                    log($"[WARN] Could not open or create HKLM\\{subKeyPath}.", LogSeverity.Warning);
+                    return false;
+                }
+                writeKey.SetValue(valueName, newValue, newKind);
+            }
+            _liveSystemModified = true;
+
+            RecordChange(new TrackedChange
+            {
+                Kind = ChangeKind.RegistryValueSet,
+                IsLiveSystem = true,
+                RegistrySubKey = subKeyPath,
+                RegistryValueName = valueName,
+                KeyCreated = keyCreated,
+                ValueExistedBefore = valueExisted,
+                PreviousValueKind = valueExisted ? prevKind.ToString() : null,
+                PreviousValueData = prevData,
+                NewValueKind = newKind.ToString(),
+                NewValueData = newData
+            });
+
+            log($"[REG] HKLM\\{subKeyPath}\\{valueName}: {(valueExisted ? $"({prevKind}) {prevData}" : "<absent>")} -> ({newKind}) {newData}", LogSeverity.Success);
+            return true;
+        }
+
+        internal void RunTask1Conf(List<string> roots, Action<string, LogSeverity> log)
         {
             int changed = 0;
             foreach (string f in EnumerateFilesSafe(roots, "*.conf"))
@@ -1612,15 +1730,7 @@ namespace NvidiaTelemetryReducer
 
                         foreach (string name in baseNames)
                         {
-                            string subKeyPath = $@"{regRoot}\{name}";
-                            BackupRegistryKey(subKeyPath);
-                            using var subKey = Registry.LocalMachine.CreateSubKey(subKeyPath, writable: true);
-                            if (subKey != null)
-                            {
-                                subKey.SetValue("DisableLoad", 1, RegistryValueKind.DWord);
-                                _liveSystemModified = true;
-                                log($"[REG] DisableLoad=1 set on HKLM\\{subKeyPath}", LogSeverity.Success);
-                            }
+                            SetTrackedRegistryValue($@"{regRoot}\{name}", "DisableLoad", 1, RegistryValueKind.DWord, log);
                         }
                     }
                 }
@@ -1764,28 +1874,28 @@ namespace NvidiaTelemetryReducer
             string[] subNames = { "NvcDispCorePlugin", "Watchdog" };
             foreach (string name in subNames)
             {
-                string subKeyPath = $@"{localSystemBase}\{name}";
-                BackupRegistryKey(subKeyPath);
-                using var key = Registry.LocalMachine.CreateSubKey(subKeyPath, writable: true);
-                if (key != null)
-                {
-                    key.SetValue("LogLevel", 0, RegistryValueKind.DWord);
-                    _liveSystemModified = true;
-                    log($"[REG] Set LogLevel=0 at HKLM\\{subKeyPath}", LogSeverity.Success);
-                }
+                SetTrackedRegistryValue($@"{localSystemBase}\{name}", "LogLevel", 0, RegistryValueKind.DWord, log);
             }
 
             string sessionSubKey = $@"{localSystemBase}\Watchdog\Session";
-            using var sessionKey = Registry.LocalMachine.OpenSubKey(sessionSubKey, writable: true);
-            if (sessionKey?.GetValue("Parameters") is string currentParams)
+            string? currentParams = null;
+            var paramKind = RegistryValueKind.String;
+            using (var sessionKey = Registry.LocalMachine.OpenSubKey(sessionSubKey, writable: false))
+            {
+                // DoNotExpand matters: if it's REG_EXPAND_SZ we want the raw %vars%, not the expanded paths.
+                if (sessionKey?.GetValue("Parameters", null, RegistryValueOptions.DoNotExpandEnvironmentNames) is string raw)
+                {
+                    currentParams = raw;
+                    paramKind = sessionKey.GetValueKind("Parameters");
+                }
+            }
+
+            if (currentParams != null)
             {
                 string updatedParams = Regex.Replace(currentParams, @"(-r\s+-l\s+)[1-6](\s+-p)", "${1}0${2}");
                 if (!string.Equals(currentParams, updatedParams, StringComparison.Ordinal))
                 {
-                    BackupRegistryKey(sessionSubKey);
-                    sessionKey.SetValue("Parameters", updatedParams, RegistryValueKind.String);
-                    _liveSystemModified = true;
-                    log($"[REG] Updated Watchdog\\Session Parameters -> {updatedParams}", LogSeverity.Success);
+                    SetTrackedRegistryValue(sessionSubKey, "Parameters", updatedParams, paramKind, log);
                 }
             }
 

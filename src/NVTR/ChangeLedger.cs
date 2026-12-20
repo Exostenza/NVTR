@@ -1,0 +1,189 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using Microsoft.Win32;
+
+namespace NvidiaTelemetryReducer
+{
+    // ChangeKind, TrackedChange, ChangeLedger and UndoSummary are copied as-is from the first version
+    // so changes.json files it wrote still load. Don't rename or reorder anything here.
+    internal enum ChangeKind
+    {
+        FileModified,
+        FileDeleted,
+        RegistryValueSet
+    }
+
+    internal sealed class TrackedChange
+    {
+        public long Sequence { get; set; }
+        public string SessionId { get; set; } = "";
+        public string TimestampLocal { get; set; } = "";
+        public string TaskId { get; set; } = "";
+        public ChangeKind Kind { get; set; }
+        public bool IsLiveSystem { get; set; }
+
+        // File tracking
+        public string? TargetPath { get; set; }
+        public string? BackupPath { get; set; }
+        public string? OriginalSha256 { get; set; }
+        public string? AfterSha256 { get; set; }
+        public FileAttributes? OriginalAttributes { get; set; }
+
+        // Registry tracking
+        public string? RegistrySubKey { get; set; }
+        public string? RegistryValueName { get; set; }
+        public bool KeyCreated { get; set; }
+        public bool ValueExistedBefore { get; set; }
+        public string? PreviousValueKind { get; set; }
+        public string? PreviousValueData { get; set; }
+        public string? NewValueKind { get; set; }
+        public string? NewValueData { get; set; }
+
+        // Reversion tracking
+        public bool Reverted { get; set; }
+        public string? RevertedAtLocal { get; set; }
+        public string? Note { get; set; }
+    }
+
+    internal sealed class ChangeLedger
+    {
+        public int SchemaVersion { get; set; } = 1;
+        public long NextSequence { get; set; } = 1;
+        public List<TrackedChange> Changes { get; set; } = new();
+    }
+
+    internal sealed class UndoSummary
+    {
+        public int Restored { get; set; }
+        public int AlreadyOriginal { get; set; }
+        public int SkippedExternal { get; set; }
+        public int Failed { get; set; }
+        public bool LiveSystemModified { get; set; }
+    }
+
+    internal sealed class LedgerStore
+    {
+        // Same options as the first version: enums as numbers, PascalCase names. Changing this breaks old ledgers.
+        private static readonly JsonSerializerOptions JsonOpts = new() { WriteIndented = true };
+
+        private readonly object _lock = new();
+
+        public string Path { get; }
+
+        public LedgerStore(string path) => Path = path;
+
+        public ChangeLedger Load()
+        {
+            lock (_lock)
+            {
+                return LoadUnlocked();
+            }
+        }
+
+        public void Append(TrackedChange change)
+        {
+            lock (_lock)
+            {
+                var ledger = LoadUnlocked();
+                change.Sequence = ledger.NextSequence++;
+                ledger.Changes.Add(change);
+                SaveUnlocked(ledger);
+            }
+        }
+
+        public void MarkReverted(long sequence, string note)
+        {
+            lock (_lock)
+            {
+                var ledger = LoadUnlocked();
+                var target = ledger.Changes.FirstOrDefault(c => c.Sequence == sequence);
+                if (target == null) return;
+
+                target.Reverted = true;
+                target.RevertedAtLocal = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff", CultureInfo.InvariantCulture);
+                target.Note = note;
+                SaveUnlocked(ledger);
+            }
+        }
+
+        public (int Pending, int Reverted, int Sessions) Counts()
+        {
+            var ledger = Load();
+            int reverted = ledger.Changes.Count(c => c.Reverted);
+            int sessions = ledger.Changes
+                .Where(c => !c.Reverted)
+                .Select(c => c.SessionId)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .Count();
+            return (ledger.Changes.Count - reverted, reverted, sessions);
+        }
+
+        private ChangeLedger LoadUnlocked()
+        {
+            if (!File.Exists(Path)) return new ChangeLedger();
+
+            string json = File.ReadAllText(Path, Encoding.UTF8);
+            if (string.IsNullOrWhiteSpace(json)) return new ChangeLedger();
+
+            try
+            {
+                return JsonSerializer.Deserialize<ChangeLedger>(json, JsonOpts) ?? new ChangeLedger();
+            }
+            catch (JsonException)
+            {
+                // The first version just started over here, and the next save wiped the whole history.
+                // Park the broken file next to it so the old entries can still be dug out by hand.
+                string aside = $"{Path}.corrupt-{DateTime.Now:yyyyMMdd_HHmmss_fff}";
+                File.Move(Path, aside);
+                return new ChangeLedger();
+            }
+        }
+
+        private void SaveUnlocked(ChangeLedger ledger)
+        {
+            string? dir = System.IO.Path.GetDirectoryName(Path);
+            if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+
+            // Write to a temp file and swap it in, so getting killed mid-write never leaves half a ledger.
+            string tmp = Path + ".tmp";
+            File.WriteAllText(tmp, JsonSerializer.Serialize(ledger, JsonOpts), new UTF8Encoding(false));
+            File.Move(tmp, Path, overwrite: true);
+        }
+    }
+
+    internal static class Hashing
+    {
+        public static string Sha256File(string path)
+        {
+            using var stream = File.OpenRead(path);
+            return Convert.ToHexString(SHA256.HashData(stream));
+        }
+    }
+
+    internal static class RegistryValues
+    {
+        public static string Serialize(object value, RegistryValueKind kind) => kind switch
+        {
+            RegistryValueKind.DWord => Convert.ToInt32(value, CultureInfo.InvariantCulture).ToString(CultureInfo.InvariantCulture),
+            RegistryValueKind.QWord => Convert.ToInt64(value, CultureInfo.InvariantCulture).ToString(CultureInfo.InvariantCulture),
+            RegistryValueKind.MultiString => JsonSerializer.Serialize(value as string[] ?? Array.Empty<string>()),
+            RegistryValueKind.Binary => Convert.ToBase64String(value as byte[] ?? Array.Empty<byte>()),
+            _ => value.ToString() ?? ""
+        };
+
+        public static object Deserialize(string serialized, RegistryValueKind kind) => kind switch
+        {
+            RegistryValueKind.DWord => int.Parse(serialized, CultureInfo.InvariantCulture),
+            RegistryValueKind.QWord => long.Parse(serialized, CultureInfo.InvariantCulture),
+            RegistryValueKind.MultiString => JsonSerializer.Deserialize<string[]>(serialized) ?? Array.Empty<string>(),
+            RegistryValueKind.Binary => Convert.FromBase64String(serialized),
+            _ => serialized
+        };
+    }
+}
