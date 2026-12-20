@@ -197,4 +197,71 @@ public sealed class PreInstallPathTests : IDisposable
         Assert.Equal("\"LogLevel\" : \"3\"", File.ReadAllText(conf));
         Assert.Contains(lines, l => l.Contains("pre-install", StringComparison.OrdinalIgnoreCase));
     }
+
+    // Task 7 patches every Display.Driver folder it finds under the pre-install folder, and a junction planted
+    // inside it would lead the elevated write anywhere. Each one has to pass the same check as the folder itself.
+    private (TelemetryEngine Engine, LedgerStore Ledger) Task7Engine()
+    {
+        var ledger = new LedgerStore(_tmp.Combine(@"data\changes.json"));
+        var engine = new TelemetryEngine(_tmp.Combine(@"data\backups"), ledger, undoTargets: TempTargets);
+        return (engine, ledger);
+    }
+
+    private static RunSummary RunTask7(TelemetryEngine engine, string folder, List<string> lines) =>
+        engine.Execute(new RunOptions
+        {
+            Scope = TargetScope.PreInstallOnly,
+            PreInstallPath = folder,
+            SelectedTasks = engine.Tasks.Where(t => t.Id == "7").ToList()
+        }, (msg, _) => lines.Add(msg));
+
+    private const string Inf = "HKR,,LogLevel,%REG_DWORD%,0x00000004\r\n";
+
+    [Fact]
+    public void Task7_skips_a_display_driver_junction_into_a_system_folder()
+    {
+        string victim = _tmp.WriteFile(@"Windows\INF\nv.inf", Inf);
+        Directory.CreateDirectory(_tmp.Combine("extracted"));
+        _tmp.CreateJunction(@"extracted\Display.Driver", _tmp.Combine(@"Windows\INF"));
+        var (engine, ledger) = Task7Engine();
+        var lines = new List<string>();
+
+        RunTask7(engine, _tmp.Combine("extracted"), lines);
+
+        Assert.Equal(Inf, File.ReadAllText(victim));
+        Assert.Empty(ledger.Load().Changes);
+        Assert.Contains(lines, l => l.Contains("Display.Driver", StringComparison.Ordinal) && l.Contains("system folder", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Task7_skips_a_display_driver_reached_through_a_junction_into_a_system_folder()
+    {
+        string victim = _tmp.WriteFile(@"Windows\Display.Driver\nv.inf", Inf);
+        _tmp.CreateJunction(@"extracted\sub", _tmp.Combine("Windows"));
+        var (engine, ledger) = Task7Engine();
+
+        RunTask7(engine, _tmp.Combine("extracted"), new List<string>());
+
+        Assert.Equal(Inf, File.ReadAllText(victim));
+        Assert.Empty(ledger.Load().Changes);
+    }
+
+    [Fact]
+    public void Task7_patches_a_display_driver_junction_to_a_normal_folder_and_undo_puts_it_back()
+    {
+        string real = _tmp.WriteFile(@"elsewhere\nv.inf", Inf);
+        Directory.CreateDirectory(_tmp.Combine("extracted"));
+        _tmp.CreateJunction(@"extracted\Display.Driver", _tmp.Combine("elsewhere"));
+        var (engine, ledger) = Task7Engine();
+
+        RunTask7(engine, _tmp.Combine("extracted"), new List<string>());
+
+        Assert.Contains("0x00000000", File.ReadAllText(real), StringComparison.Ordinal);
+        Assert.Single(ledger.Load().Changes);
+
+        var undo = engine.UndoEntries((_, _) => { });
+
+        Assert.Equal(1, undo.Restored);
+        Assert.Equal(Inf, File.ReadAllText(real));
+    }
 }

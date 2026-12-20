@@ -2332,6 +2332,16 @@ namespace NvidiaTelemetryReducer
                 return false;
             }
 
+            // The search follows junctions, so a Display.Driver found inside the folder can lead anywhere.
+            // Each one gets the same check as the pre-install folder itself.
+            driverDirs = driverDirs.Where(dir =>
+            {
+                string? why = WhyPreInstallRefused(dir);
+                if (why != null) log($"[WARN] Skipped '{dir}': {why}.", LogSeverity.Warning);
+                return why == null;
+            }).ToList();
+            if (driverDirs.Count == 0) return false;
+
             int changed = 0;
             var rxLogFile = new Regex(
                 @"^(?<indent>[ \t]*)HKR\s*,\s*""(?<sub>[^""]+)""\s*,\s*LogFile\s*,[^\r\n]+(?<nl>\r?\n)",
