@@ -1,0 +1,50 @@
+name: build
+
+on:
+  push:
+    branches: [dev, main]
+  pull_request:
+    branches: [dev, main]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+
+      - name: Build
+        run: dotnet build NVTR.sln -c Release
+
+      - name: Test
+        run: dotnet test NVTR.sln -c Release --no-build
+
+      # Same exe the release workflow ships, kept as a run artifact for testing a branch before tagging.
+      # It's only on the Actions run page, never on Releases.
+      - name: Publish preview
+        run: >
+          dotnet publish src/NVTR/NvidiaTelemetryReducer.csproj
+          -c Release -r win-x64 --self-contained false
+          -p:PublishSingleFile=true
+          -o publish
+
+      - name: Hash preview
+        shell: pwsh
+        run: |
+          $exe = Get-Item publish/NvidiaTelemetryReducer.exe
+          $hash = (Get-FileHash $exe -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  $($exe.Name)" | Set-Content publish/SHA256SUMS.txt -Encoding ascii
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: NVTR-preview-${{ github.sha }}
+          path: |
+            publish/NvidiaTelemetryReducer.exe
+            publish/SHA256SUMS.txt
+          retention-days: 14
