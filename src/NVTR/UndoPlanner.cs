@@ -13,7 +13,9 @@ namespace NvidiaTelemetryReducer
 {
     // Where undo is allowed to act. LiveRoots: NVIDIA's own folders plus the NVIDIA DriverStore packages.
     // ProtectedRoots: system folders a pre-install entry must never point into.
-    internal sealed record UndoTargets(string BackupRoot, IReadOnlyList<string> LiveRoots, IReadOnlyList<string> ProtectedRoots);
+    // ProfilesRoot/CurrentProfile: C:\Users and this user's profile, or null to skip the other-profiles rule.
+    internal sealed record UndoTargets(string BackupRoot, IReadOnlyList<string> LiveRoots, IReadOnlyList<string> ProtectedRoots,
+        string? ProfilesRoot = null, string? CurrentProfile = null);
     internal enum UndoAction
     {
         Restore,
@@ -104,6 +106,7 @@ namespace NvidiaTelemetryReducer
                 if (dataRoots.Any(r => IsSameOrUnder(r, folder))) return "it contains NVTR's own data folder";
             }
 
+            if (InAnotherUsersProfile(final, targets, finalPath)) return "it's in another user's profile";
             return null;
         }
 
@@ -111,7 +114,7 @@ namespace NvidiaTelemetryReducer
 
         // Same rules as WhyRefused, on where the target really lands. changes.json and the folders on the way
         // are the user's to edit, so a junction or symlink can send a path that reads fine anywhere.
-            public static string? WhyFinalTargetRefused(TrackedChange c, UndoTargets t, Func<string, string?> finalPath)
+        public static string? WhyFinalTargetRefused(TrackedChange c, UndoTargets t, Func<string, string?> finalPath)
         {
             string target = c.TargetPath ?? "";
             string? final = finalPath(target);
@@ -134,10 +137,16 @@ namespace NvidiaTelemetryReducer
                 // including another live root. Landing in a system folder is only fine through a live root that is
                 // itself in a system folder as written (Program Files, ProgramData, the DriverStore packages), which
                 // only an admin can replace, and only if the target really stays inside that same root.
+                // The root also has to be where it says: a missing C:\ProgramData\NVIDIA can be created by a standard
+                // user, as a junction too. A redirected root leading somewhere normal still passes the check above.
                 var protectedRaw = t.ProtectedRoots.Where(r => !string.IsNullOrWhiteSpace(r)).ToList();
-                if (!WithFinalPaths(protectedRaw, finalPath).Any(r => IsUnder(final, r))) return null;
+                if (!WithFinalPaths(protectedRaw, finalPath).Any(r => IsUnder(final, r)))
+                {
+                    return InAnotherUsersProfile(final, t, finalPath) ? "target really lands in another user's profile" : null;
+                }
                 bool viaSystemRoot = live.Any(r =>
-                    IsUnder(target, r.Root) && IsUnder(final, r.Final) && protectedRaw.Any(p => IsSameOrUnder(r.Root, p)));
+                    IsUnder(target, r.Root) && IsUnder(final, r.Final) && SamePath(r.Root, r.Final) &&
+                    protectedRaw.Any(p => IsSameOrUnder(r.Root, p)));
                 return viaSystemRoot ? null : "target really lands in a system folder through a folder the user can redirect";
             }
 
@@ -146,7 +155,32 @@ namespace NvidiaTelemetryReducer
             if (WithFinalPaths(t.ProtectedRoots, finalPath).Any(r => IsUnder(final, r))) return "pre-install target really lands in a system folder";
             if (WithFinalPaths(t.LiveRoots, finalPath).Any(r => IsUnder(final, r))) return "pre-install target really lands in an installed NVIDIA folder";
             if (WithFinalPaths(new[] { dataRoot }, finalPath).Any(r => IsUnder(final, r))) return "pre-install target really lands in NVTR's own data folder";
+            if (InAnotherUsersProfile(final, t, finalPath)) return "pre-install target really lands in another user's profile";
             return null;
+        }
+
+        // Elevated, NVTR can write into any profile; only this user's and Public are its business.
+        private static bool InAnotherUsersProfile(string final, UndoTargets t, Func<string, string?> finalPath)
+        {
+            if (string.IsNullOrWhiteSpace(t.ProfilesRoot)) return false;
+            if (!WithFinalPaths(new[] { t.ProfilesRoot }, finalPath).Any(r => IsSameOrUnder(final, r))) return false;
+
+            var allowed = new List<string> { Path.Combine(t.ProfilesRoot, "Public") };
+            if (!string.IsNullOrWhiteSpace(t.CurrentProfile)) allowed.Add(t.CurrentProfile);
+            return !WithFinalPaths(allowed, finalPath).Any(r => IsSameOrUnder(final, r));
+        }
+
+        private static bool SamePath(string a, string b)
+        {
+            try
+            {
+                return string.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(a)),
+                    Path.TrimEndingDirectorySeparator(Path.GetFullPath(b)), StringComparison.OrdinalIgnoreCase);
+            }
+            catch
+            {
+                return false;
+            }
         }
 
         // Each root as given and where it really leads, so neither a junctioned root nor a short name dodges the check.

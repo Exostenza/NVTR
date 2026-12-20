@@ -104,7 +104,22 @@ public sealed class PreInstallPathTests : IDisposable
     private UndoTargets TempTargets() => new(
         _tmp.Combine(@"data\backups"),
         new[] { _tmp.Combine("nvidia") },
-        new[] { _tmp.Combine("Windows") });
+        new[] { _tmp.Combine("Windows") },
+        _tmp.Combine("Users"), _tmp.Combine(@"Users\me"));
+
+    [Theory]
+    [InlineData(@"Users\other\Downloads", false)]
+    [InlineData(@"Users\me\Downloads", true)]
+    [InlineData(@"Users\Public\Downloads", true)]
+    public void A_junction_into_a_profile_is_only_fine_for_this_user_or_public(string into, bool accepted)
+    {
+        Directory.CreateDirectory(_tmp.Combine(into));
+        _tmp.CreateJunction("link", _tmp.Combine(into));
+
+        string? why = UndoPlanner.WhyPreInstallRootRefused(_tmp.Combine("link"), TempTargets(), _tmp.Combine("data"));
+
+        Assert.Equal(accepted, why == null);
+    }
 
     [Fact]
     public void A_junction_to_a_normal_folder_is_accepted()

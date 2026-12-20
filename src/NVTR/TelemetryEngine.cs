@@ -499,7 +499,9 @@ namespace NvidiaTelemetryReducer
                 Environment.SpecialFolder.CommonApplicationData
             }.Select(Environment.GetFolderPath).Where(p => !string.IsNullOrWhiteSpace(p)).ToList();
 
-            return new UndoTargets(Path.GetFullPath(BackupRoot), live, protectedRoots);
+            string profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            return new UndoTargets(Path.GetFullPath(BackupRoot), live, protectedRoots,
+                string.IsNullOrWhiteSpace(profile) ? null : Path.GetDirectoryName(profile), profile);
         }
 
         // Why the pre-install folder can't be patched, or null if it can. The data folder is the parent of the backups.

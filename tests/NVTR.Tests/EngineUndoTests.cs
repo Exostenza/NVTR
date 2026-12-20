@@ -55,8 +55,11 @@ public sealed class EngineUndoTests : IDisposable
     }, () => new UndoTargets(
         _tmp.Combine("data", "backups"),
         // local\NVIDIA stands in for %LocalAppData%\NVIDIA: a live root the user owns and can swap for a junction.
-        new[] { _tmp.Combine("nvidia"), _tmp.Combine(@"System32\DriverStore\FileRepository\nv_dispi.inf_amd64_x"), _tmp.Combine(@"local\NVIDIA") },
-        new[] { _tmp.Combine("Windows"), _tmp.Combine("System32") }),
+        // ProgramData\NVIDIA stands in for C:\ProgramData\NVIDIA: under a system folder, but a standard user can
+        // create it (as a junction too) when it's missing.
+        new[] { _tmp.Combine("nvidia"), _tmp.Combine(@"System32\DriverStore\FileRepository\nv_dispi.inf_amd64_x"), _tmp.Combine(@"local\NVIDIA"), _tmp.Combine(@"ProgramData\NVIDIA") },
+        new[] { _tmp.Combine("Windows"), _tmp.Combine("System32"), _tmp.Combine("ProgramData") },
+        _tmp.Combine("Users"), _tmp.Combine(@"Users\me")),
         driverStoreRoot ?? _tmp.Combine(@"System32\DriverStore\FileRepository"));
 
     // A forged entry that undo would happily restore if nothing looked at the folders on the way.
@@ -219,6 +222,56 @@ public sealed class EngineUndoTests : IDisposable
 
         Assert.Equal(1, summary.Restored);
         Assert.Equal("before", File.ReadAllText(real));
+        Assert.Empty(_scopes);
+    }
+
+    [Fact]
+    public void Redirected_live_root_under_a_system_folder_is_refused()
+    {
+        string victim = _tmp.WriteFile(@"Windows\sys\x.json", "original");
+        _tmp.CreateJunction(@"ProgramData\NVIDIA", _tmp.Combine(@"Windows\sys"));
+        _ledger.Append(Forged(_tmp.Combine(@"ProgramData\NVIDIA\x.json"), victim, live: true));
+
+        var summary = NewEngine().UndoEntries(Log);
+
+        Assert.Equal(1, summary.Failed);
+        Assert.Equal("original", File.ReadAllText(victim));
+        Assert.False(Assert.Single(_ledger.Load().Changes).Reverted);
+        Assert.Empty(_scopes);
+    }
+
+    [Fact]
+    public void Plain_live_root_under_a_system_folder_is_restored()
+    {
+        string real = _tmp.WriteFile(@"ProgramData\NVIDIA\x.json", "after");
+        _ledger.Append(Restorable(real, "x.json"));
+
+        var summary = NewEngine().UndoEntries(Log);
+
+        Assert.Equal(1, summary.Restored);
+        Assert.Equal("before", File.ReadAllText(real));
+        Assert.Empty(_scopes);
+    }
+
+    [Theory]
+    [InlineData(@"Users\other\stuff", true, false)]
+    [InlineData(@"Users\other\stuff", false, false)]
+    [InlineData(@"Users\me\OneDrive\nv", true, true)]
+    [InlineData(@"Users\Public\nv", true, true)]
+    [InlineData(@"Users\me\OneDrive\nv", false, true)]
+    public void Redirect_into_a_profile_is_only_fine_for_this_user_or_public(string into, bool live, bool restored)
+    {
+        string real = _tmp.WriteFile(into + @"\x.json", "after");
+        string link = live ? @"local\NVIDIA" : @"extracted\link";
+        _tmp.CreateJunction(link, _tmp.Combine(into));
+        var entry = Restorable(_tmp.Combine(link, "x.json"), "x.json");
+        entry.IsLiveSystem = live;
+        _ledger.Append(entry);
+
+        var summary = NewEngine().UndoEntries(Log);
+
+        Assert.Equal(restored ? 1 : 0, summary.Restored);
+        Assert.Equal(restored ? "before" : "after", File.ReadAllText(real));
         Assert.Empty(_scopes);
     }
 
