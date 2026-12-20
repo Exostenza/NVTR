@@ -191,6 +191,18 @@ namespace NvidiaTelemetryReducer
 
         protected override void OnClosing(CancelEventArgs e)
         {
+            // Closing now would kill the run before it starts NVIDIA's services again.
+            if (_isBusy)
+            {
+                e.Cancel = true;
+                MessageBox.Show(this,
+                    "NVTR is still working. It'll finish in a moment and start NVIDIA's services again.",
+                    "Still working",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Information);
+                return;
+            }
+
             if (_prePathSaveTimer.IsEnabled || _settingsDirty)
             {
                 _prePathSaveTimer.Stop();
