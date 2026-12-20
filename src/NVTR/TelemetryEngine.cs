@@ -387,8 +387,6 @@ namespace NvidiaTelemetryReducer
             "NvContainerLocalSystem"
         };
 
-        private static ServiceController[] _allServices = Array.Empty<ServiceController>();
-
         public string SessionId { get; } = DateTime.Now.ToString("yyyyMMdd_HHmmss");
         public string BackupRoot { get; }
         public string SessionBackup { get; }
@@ -418,14 +416,27 @@ namespace NvidiaTelemetryReducer
             _enterTrustedInstaller = enterTrustedInstaller ?? TrustedInstallerScope.TryEnter;
         }
 
-        private static ServiceController[] RefreshServices()
+        // Every caller gets its own controllers and disposes them. These used to live in one static array that
+        // the next caller disposed, so opening the Targets page mid-run killed the controllers the run was using
+        // (ObjectDisposedException in the start loop = NVIDIA services left stopped).
+        private static List<ServiceController> OpenServices(IEnumerable<string> names)
         {
-            foreach (var old in _allServices)
+            var wanted = new HashSet<string>(names, StringComparer.OrdinalIgnoreCase);
+            var found = new List<ServiceController>();
+            foreach (var svc in ServiceController.GetServices())
             {
-                try { old.Dispose(); } catch { }
+                if (wanted.Contains(svc.ServiceName)) found.Add(svc);
+                else svc.Dispose();
             }
-            _allServices = ServiceController.GetServices();
-            return _allServices;
+            return found;
+        }
+
+        private static void DisposeAll(List<ServiceController> services)
+        {
+            foreach (var svc in services)
+            {
+                try { svc.Dispose(); } catch { }
+            }
         }
 
         public static string GetAppDataDir() => DataPaths.DataRoot;
@@ -1069,19 +1080,21 @@ namespace NvidiaTelemetryReducer
 
         public static string GetServiceStatus(string serviceName)
         {
-            var services = RefreshServices();
-            var svc = services.FirstOrDefault(s =>
-                string.Equals(s.ServiceName, serviceName, StringComparison.OrdinalIgnoreCase));
-
-            if (svc == null)
+            var services = OpenServices(new[] { serviceName });
+            try
             {
-                return "Not Installed";
+                if (services.Count == 0) return "Not Installed";
+                services[0].Refresh();
+                return services[0].Status.ToString();
             }
-
-            svc.Refresh();
-            return svc.Status.ToString();
+            finally
+            {
+                DisposeAll(services);
+            }
         }
 
+        // Returns every service we sent a stop to, even if it hadn't finished stopping yet:
+        // it will stop eventually and whoever stopped it has to start it again.
         public List<string> StopNvidiaServices(Action<string, LogSeverity> log)
         {
             var stoppedNames = new List<string>();
@@ -1091,107 +1104,73 @@ namespace NvidiaTelemetryReducer
                 return stoppedNames;
             }
 
-            var services = RefreshServices();
-            var waitSpan = TimeSpan.FromSeconds(10);
-
-            foreach (var svc in services.Where(s =>
-                NvidiaServices.Contains(s.ServiceName, StringComparer.OrdinalIgnoreCase)))
+            var services = OpenServices(NvidiaServices);
+            try
             {
-                try
+                foreach (var svc in services)
                 {
-                    svc.Refresh();
-                    if (svc.Status == ServiceControllerStatus.Stopped)
-                    {
-                        log($"[SVC] {svc.ServiceName} is already stopped.", LogSeverity.Info);
-                        continue;
-                    }
-
-                    log($"[SVC] Stopping {svc.ServiceName} (running services can lock files)...", LogSeverity.Info);
-                    svc.Stop();
                     try
                     {
-                        svc.WaitForStatus(ServiceControllerStatus.Stopped, waitSpan);
-                    }
-                    catch (System.ServiceProcess.TimeoutException)
-                    {
-                        // Status is checked right below.
-                    }
+                        svc.Refresh();
+                        if (svc.Status == ServiceControllerStatus.Stopped)
+                        {
+                            log($"[SVC] {svc.ServiceName} is already stopped.", LogSeverity.Info);
+                            continue;
+                        }
 
-                    svc.Refresh();
-                    if (svc.Status == ServiceControllerStatus.Stopped)
-                    {
+                        log($"[SVC] Stopping {svc.ServiceName} (running services can lock files)...", LogSeverity.Info);
+                        svc.Stop();
                         stoppedNames.Add(svc.ServiceName);
-                        log($"[SVC] {svc.ServiceName} stopped.", LogSeverity.Success);
+
+                        if (WaitFor(svc, ServiceControllerStatus.Stopped, ServiceWait))
+                        {
+                            log($"[SVC] {svc.ServiceName} stopped.", LogSeverity.Success);
+                        }
+                        else
+                        {
+                            log($"[SVC] {svc.ServiceName} is still {svc.Status}; files it holds may stay locked.", LogSeverity.Warning);
+                        }
                     }
-                    else
+                    catch (Exception ex)
                     {
-                        log($"[SVC] Check status of {svc.ServiceName} (current: {svc.Status}; a full reboot may be required).", LogSeverity.Warning);
+                        log($"[SVC] Failed to stop {svc.ServiceName}: {ex.Message}", LogSeverity.Warning);
                     }
                 }
-                catch (Exception ex)
-                {
-                    log($"[SVC] Failed to stop {svc.ServiceName}: {ex.Message}", LogSeverity.Warning);
-                }
+            }
+            finally
+            {
+                DisposeAll(services);
             }
 
             return stoppedNames;
         }
 
-        public void StartNvidiaServices(Action<string, LogSeverity> log, IEnumerable<string>? serviceNames = null)
+        // True only if every target service ended up running.
+        public bool StartNvidiaServices(Action<string, LogSeverity> log, IEnumerable<string>? serviceNames = null)
         {
             if (!IsAdmin())
             {
                 log("Administrator privileges are required to start Windows services.", LogSeverity.Warning);
-                return;
+                return false;
             }
 
-            var targets = (serviceNames ?? NvidiaServices)
-                .Distinct(StringComparer.OrdinalIgnoreCase)
-                .ToArray();
-
-            if (targets.Length == 0) return;
-
-            var services = RefreshServices();
-            var waitSpan = TimeSpan.FromSeconds(10);
-
-            foreach (var svc in services.Where(s =>
-                targets.Contains(s.ServiceName, StringComparer.OrdinalIgnoreCase)))
+            var services = OpenServices(serviceNames ?? NvidiaServices);
+            bool allRunning = true;
+            try
             {
-                try
+                foreach (var svc in services)
                 {
-                    svc.Refresh();
-                    if (svc.Status == ServiceControllerStatus.Running)
+                    if (!StartOne(svc, log, "started successfully"))
                     {
-                        log($"[SVC] {svc.ServiceName} is already running.", LogSeverity.Info);
-                        continue;
+                        allRunning = false;
                     }
-
-                    log($"[SVC] Starting {svc.ServiceName}...", LogSeverity.Info);
-                    svc.Start();
-                    try
-                    {
-                        svc.WaitForStatus(ServiceControllerStatus.Running, waitSpan);
-                    }
-                    catch (System.ServiceProcess.TimeoutException)
-                    {
-                        // Status is checked right below.
-                    }
-
-                    svc.Refresh();
-                    if (svc.Status == ServiceControllerStatus.Running)
-                    {
-                        log($"[SVC] {svc.ServiceName} started successfully.", LogSeverity.Success);
-                    }
-                    else
-                    {
-                        log($"[SVC] Check status of {svc.ServiceName} (current: {svc.Status}; a full reboot may be required).", LogSeverity.Warning);
-                    }
-                }
-                catch (Exception ex)
-                {
-                    log($"[SVC] Failed to start {svc.ServiceName}: {ex.Message}", LogSeverity.Warning);
                 }
             }
+            finally
+            {
+                DisposeAll(services);
+            }
+            return allRunning;
         }
 
         public void RestartNvidiaServices(Action<string, LogSeverity> log)
@@ -1202,56 +1181,90 @@ namespace NvidiaTelemetryReducer
                 return;
             }
 
-            var services = RefreshServices();
-            var waitSpan = TimeSpan.FromSeconds(10);
-
-            foreach (var svc in services.Where(s =>
-                NvidiaServices.Contains(s.ServiceName, StringComparer.OrdinalIgnoreCase)))
+            var services = OpenServices(NvidiaServices);
+            try
             {
-                try
+                foreach (var svc in services)
                 {
-                    svc.Refresh();
-                    if (svc.Status != ServiceControllerStatus.Stopped)
-                    {
-                        log($"[SVC] Stopping {svc.ServiceName}...", LogSeverity.Info);
-                        svc.Stop();
-                        try
-                        {
-                            svc.WaitForStatus(ServiceControllerStatus.Stopped, waitSpan);
-                        }
-                        catch (System.ServiceProcess.TimeoutException) { }
-
-                        svc.Refresh();
-                        if (svc.Status != ServiceControllerStatus.Stopped)
-                        {
-                            log($"[SVC] Check status of {svc.ServiceName} (a full reboot may be required).", LogSeverity.Warning);
-                            continue;
-                        }
-                    }
-
-                    log($"[SVC] Starting {svc.ServiceName}...", LogSeverity.Info);
-                    svc.Start();
                     try
                     {
-                        svc.WaitForStatus(ServiceControllerStatus.Running, waitSpan);
+                        svc.Refresh();
+                        if (svc.Status != ServiceControllerStatus.Stopped && svc.Status != ServiceControllerStatus.StopPending)
+                        {
+                            log($"[SVC] Stopping {svc.ServiceName}...", LogSeverity.Info);
+                            svc.Stop();
+                        }
                     }
-                    catch (System.ServiceProcess.TimeoutException) { }
+                    catch (Exception ex)
+                    {
+                        log($"[SVC] Error stopping {svc.ServiceName}: {ex.Message}", LogSeverity.Warning);
+                    }
 
-                    svc.Refresh();
-                    if (svc.Status == ServiceControllerStatus.Running)
-                    {
-                        log($"[SVC] {svc.ServiceName} restarted successfully.", LogSeverity.Success);
-                    }
-                    else
-                    {
-                        log($"[SVC] Check status of {svc.ServiceName} (a full reboot may be required).", LogSeverity.Warning);
-                    }
-                }
-                catch (Exception ex)
-                {
-                    log($"[SVC] Error restarting {svc.ServiceName}: {ex.Message}", LogSeverity.Warning);
+                    StartOne(svc, log, "restarted successfully");
                 }
             }
+            finally
+            {
+                DisposeAll(services);
+            }
+        }
+
+        private static readonly TimeSpan ServiceWait = TimeSpan.FromSeconds(10);
+
+        // A service still stopping can't be started yet, so give it extra time to finish first
+        // instead of giving up and leaving it stopped for good.
+        private static bool StartOne(ServiceController svc, Action<string, LogSeverity> log, string successText)
+        {
+            try
+            {
+                svc.Refresh();
+                if (svc.Status == ServiceControllerStatus.Running)
+                {
+                    log($"[SVC] {svc.ServiceName} is already running.", LogSeverity.Info);
+                    return true;
+                }
+
+                if (svc.Status == ServiceControllerStatus.StopPending &&
+                    !WaitFor(svc, ServiceControllerStatus.Stopped, TimeSpan.FromSeconds(30)))
+                {
+                    log($"[SVC] {svc.ServiceName} is still stopping, can't start it yet (a full reboot may be required).", LogSeverity.Warning);
+                    return false;
+                }
+
+                if (svc.Status != ServiceControllerStatus.StartPending)
+                {
+                    log($"[SVC] Starting {svc.ServiceName}...", LogSeverity.Info);
+                    svc.Start();
+                }
+
+                if (WaitFor(svc, ServiceControllerStatus.Running, ServiceWait))
+                {
+                    log($"[SVC] {svc.ServiceName} {successText}.", LogSeverity.Success);
+                    return true;
+                }
+
+                log($"[SVC] Check status of {svc.ServiceName} (current: {svc.Status}; a full reboot may be required).", LogSeverity.Warning);
+                return false;
+            }
+            catch (Exception ex)
+            {
+                log($"[SVC] Failed to start {svc.ServiceName}: {ex.Message}", LogSeverity.Warning);
+                return false;
+            }
+        }
+
+        private static bool WaitFor(ServiceController svc, ServiceControllerStatus status, TimeSpan timeout)
+        {
+            try
+            {
+                svc.WaitForStatus(status, timeout);
+            }
+            catch (System.ServiceProcess.TimeoutException)
+            {
+                // checked right below
+            }
+            svc.Refresh();
+            return svc.Status == status;
         }
 
         public RunSummary Execute(RunOptions options, Action<string, LogSeverity> log)
@@ -1302,8 +1315,7 @@ namespace NvidiaTelemetryReducer
                 _activeTaskId = "";
                 if (stoppedServices.Count > 0)
                 {
-                    StartNvidiaServices(log, stoppedServices);
-                    summary.ServicesRestarted = true;
+                    summary.ServicesRestarted = StartNvidiaServices(log, stoppedServices);
                 }
             }
 
@@ -1597,8 +1609,7 @@ namespace NvidiaTelemetryReducer
             {
                 if (stoppedServices.Count > 0)
                 {
-                    StartNvidiaServices(log, stoppedServices);
-                    summary.ServicesRestarted = true;
+                    summary.ServicesRestarted = StartNvidiaServices(log, stoppedServices);
                 }
             }
             return summary;
