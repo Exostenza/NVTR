@@ -668,6 +668,11 @@ namespace NvidiaTelemetryReducer
             await ExecuteSelectedTasksAsync("Tasks");
         }
 
+        // Failing to drop TrustedInstaller can leave NVTR's own threads running with its rights.
+        private static string ErrorText(Exception ex) => ex is TrustedInstallerRevertException
+            ? ex.Message + "\n\nClose and reopen NVTR before doing anything else."
+            : ex.Message;
+
         private async Task ExecuteSelectedTasksAsync(string sourceLabel)
         {
             var selected = _engine.Tasks.Where(t => t.Enabled).ToList();
@@ -695,7 +700,7 @@ namespace NvidiaTelemetryReducer
                 {
                     AppendLog($"[ERROR] Pre-install folder refused: {refusal}.", LogSeverity.Error);
                     MessageBox.Show(this,
-                        "That looks like an installed or system folder. Pick the folder you extracted the NVIDIA installer to.",
+                        $"That folder can't be used: {refusal}. Pick the folder you extracted the NVIDIA installer to.",
                         "Wrong folder", MessageBoxButton.OK, MessageBoxImage.Warning);
                     return;
                 }
@@ -763,7 +768,7 @@ namespace NvidiaTelemetryReducer
             {
                 AppendLog($"[ERROR] Unhandled failure: {ex.Message}", LogSeverity.Error);
                 TelemetryEngine.TryAppendCrashLog($"ExecuteSelectedTasksAsync ({sourceLabel})", ex);
-                MessageBox.Show(this, ex.Message, "Execution Error", MessageBoxButton.OK, MessageBoxImage.Error);
+                MessageBox.Show(this, ErrorText(ex), "Execution Error", MessageBoxButton.OK, MessageBoxImage.Error);
             }
             finally
             {
@@ -857,7 +862,7 @@ namespace NvidiaTelemetryReducer
             {
                 AppendLog($"[ERROR] Undo failed: {ex.Message}", LogSeverity.Error);
                 TelemetryEngine.TryAppendCrashLog("UndoAllButton_Click", ex);
-                MessageBox.Show(this, ex.Message, "Undo Error", MessageBoxButton.OK, MessageBoxImage.Error);
+                MessageBox.Show(this, ErrorText(ex), "Undo Error", MessageBoxButton.OK, MessageBoxImage.Error);
             }
             finally
             {
