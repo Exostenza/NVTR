@@ -14,6 +14,7 @@
     <InformationalVersion>0.0.5</InformationalVersion>
     <Product>NVTR Exostenza Edition™</Product>
     <Description>NVIDIA App &amp; Driver Telemetry Reducer (v0.0.5)</Description>
+    <Copyright>Copyright (C) 2026 Exostenza and Brian (indep-arg)</Copyright>
   </PropertyGroup>
 
   <ItemGroup>

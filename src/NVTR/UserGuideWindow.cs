@@ -1,4 +1,5 @@
-// Developer: Exostenza | Technical information supplied by: m_w_h
+// NVTR - Copyright (C) 2026 Exostenza and Brian (indep-arg). Technical information by m_w_h.
+// SPDX-License-Identifier: GPL-3.0-only (with additional terms, see NOTICE)
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -131,8 +132,8 @@ sharing publicly, and save the generated .txt report. Submit it on:
 7. ATTRIBUTION & DISCLAIMER
 
 Developed by Exostenza and Brian (indep-arg) | Technical information: m_w_h
-Original source: https://old.reddit.com/r/nvidia/comments/1ya4riv/game_ready_studio_driver_62147_faqdiscussion/19u49wxxko6w2/
-Provided "as is" under the MIT License without warranty. Always keep backups
+Original source: https://www.reddit.com/r/nvidia/comments/1ya4riv/game_ready_studio_driver_62147_faqdiscussion/19u49wxxko6w2/
+Provided "as is" without warranty under the GNU GPL v3 (see LICENSE and NOTICE). Always keep backups
 and avoid editing .INF files unless you plan to re-sign NV_DISP.CAT.
 """;
 

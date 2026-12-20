@@ -1,4 +1,5 @@
-// Developer: Exostenza | Technical information supplied by: m_w_h
+// NVTR - Copyright (C) 2026 Exostenza and Brian (indep-arg). Technical information by m_w_h.
+// SPDX-License-Identifier: GPL-3.0-only (with additional terms, see NOTICE)
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -368,7 +369,7 @@ namespace NvidiaTelemetryReducer
         public const string Developers = "Exostenza and Brian (indep-arg)";
         public const string InfoCredit = "m_w_h";
         public const string Guru3DUrl = "https://forums.guru3d.com/threads/nvidia-telemetry-logging-reducer.462827/";
-        public const string SourceCreditUrl = "https://old.reddit.com/r/nvidia/comments/1ya4riv/game_ready_studio_driver_62147_faqdiscussion/19u49wxxko6w2/";
+        public const string SourceCreditUrl = "https://www.reddit.com/r/nvidia/comments/1ya4riv/game_ready_studio_driver_62147_faqdiscussion/19u49wxxko6w2/";
 
         private const long MaxLogFileBytes = 2 * 1024 * 1024;
         private static readonly object LogLock = new();

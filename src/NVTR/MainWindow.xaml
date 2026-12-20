@@ -95,7 +95,7 @@
                                    FontSize="10"
                                    Foreground="{StaticResource TextMuted}"
                                    HorizontalAlignment="Center" />
-                        <TextBlock Text="v0.0.5 • Native WPF • MIT"
+                        <TextBlock Text="v0.0.5 • Native WPF • GPL-3.0"
                                    FontSize="9.5"
                                    Foreground="{StaticResource TextMuted}"
                                    HorizontalAlignment="Center"
@@ -844,9 +844,9 @@
                                 <TextBlock Margin="0,12,0,0" FontSize="12" Foreground="{StaticResource TextSecondary}" TextWrapping="Wrap">
                                     Original source:
                                     <Hyperlink Foreground="{StaticResource NvGreen}"
-                                               NavigateUri="https://old.reddit.com/r/nvidia/comments/1ya4riv/game_ready_studio_driver_62147_faqdiscussion/19u49wxxko6w2/"
+                                               NavigateUri="https://www.reddit.com/r/nvidia/comments/1ya4riv/game_ready_studio_driver_62147_faqdiscussion/19u49wxxko6w2/"
                                                RequestNavigate="SourceLink_RequestNavigate">
-                                        https://old.reddit.com/r/nvidia/comments/1ya4riv/game_ready_studio_driver_62147_faqdiscussion/19u49wxxko6w2/
+                                        https://www.reddit.com/r/nvidia/comments/1ya4riv/game_ready_studio_driver_62147_faqdiscussion/19u49wxxko6w2/
                                     </Hyperlink>
                                 </TextBlock>
                                 <TextBlock Margin="0,6,0,0" FontSize="12" Foreground="{StaticResource TextSecondary}" TextWrapping="Wrap">
@@ -887,23 +887,27 @@
 
                         <Border Background="{StaticResource BgCard}" BorderBrush="{StaticResource BorderSubtle}" BorderThickness="1" CornerRadius="2" Padding="20,18">
                             <StackPanel>
-                                <TextBlock Text="DISCLAIMER &amp; MIT LICENSE" FontSize="11" FontWeight="Bold" Foreground="{StaticResource NvGreen}" Margin="0,0,0,8" />
+                                <TextBlock Text="DISCLAIMER &amp; LICENSE (GPL-3.0)" FontSize="11" FontWeight="Bold" Foreground="{StaticResource NvGreen}" Margin="0,0,0,8" />
                                 <TextBlock TextWrapping="Wrap" FontSize="12" Foreground="{StaticResource TextSecondary}" LineHeight="19" Margin="0,0,0,12">
                                     Provided strictly &quot;as is&quot; without warranty. Modifying .INF files without re-signing NV_DISP.CAT, deleting DLL/MCP binaries, or editing HKLM registry entries is performed solely at the user&apos;s own risk. Back up your system and verify backups before making changes.
                                 </TextBlock>
                                 <Border Background="#111111" BorderBrush="{StaticResource BorderSubtle}" BorderThickness="1" Padding="14">
-                                    <TextBlock xml:space="preserve" FontFamily="{StaticResource MonoFont}" FontSize="11" Foreground="{StaticResource TextSecondary}" TextWrapping="Wrap" LineHeight="17">MIT License
-
-Copyright (c) 2026 Exostenza
-Technical information supplied by m_w_h (Source: https://old.reddit.com/r/nvidia/comments/1ya4riv/game_ready_studio_driver_62147_faqdiscussion/19u49wxxko6w2/)
+                                    <TextBlock xml:space="preserve" FontFamily="{StaticResource MonoFont}" FontSize="11" Foreground="{StaticResource TextSecondary}" TextWrapping="Wrap" LineHeight="17">NVTR - NVIDIA App &amp; Driver Telemetry Reducer
+Copyright (C) 2026 Exostenza and Brian (indep-arg)
+Technical information supplied by m_w_h (Source: https://www.reddit.com/r/nvidia/comments/1ya4riv/game_ready_studio_driver_62147_faqdiscussion/19u49wxxko6w2/)
 GitHub: https://github.com/NVTR-Dev/NVTR
 Official discussion: https://forums.guru3d.com/threads/nvidia-telemetry-logging-reducer.462827/
 
-Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the &quot;Software&quot;), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+This program is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License version 3 as published by the Free Software Foundation (GPL-3.0-only), with the additional terms in the NOTICE file.
 
-The above copyright notice, developer credit to Exostenza, credit to m_w_h for supplying the technical information, citation to the original source URL above, and this permission notice shall be included in all copies or substantial portions of the Software.
+This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details: https://www.gnu.org/licenses/gpl-3.0.html
 
-THE SOFTWARE IS PROVIDED &quot;AS IS&quot;, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.</TextBlock>
+Additional terms (GPL-3.0 section 7):
+1. Keep the attribution &quot;NVTR by Exostenza and Brian (indep-arg). Technical information by m_w_h&quot; and the source link above.
+2. Modified versions must be clearly marked as modified and must not be presented as the original NVTR or as endorsed by its authors.
+3. No rights are granted to use the names &quot;NVTR&quot;, &quot;NVTR Exostenza Edition&quot; or the authors&apos; names for a modified version or to promote one.
+
+Releases up to v0.0.4 were published under the MIT License and remain available under it.</TextBlock>
                                 </Border>
                             </StackPanel>
                         </Border>
