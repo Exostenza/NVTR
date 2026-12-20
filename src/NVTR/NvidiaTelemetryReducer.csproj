@@ -7,6 +7,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Assets\nvtr.ico</ApplicationIcon>
     <AssemblyName>NvidiaTelemetryReducer</AssemblyName>
     <Version>0.0.5.1</Version>
     <AssemblyVersion>0.0.5.1</AssemblyVersion>
@@ -23,5 +24,10 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="NVTR.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Resource Include="Assets\nvtr_logo.jpg" />
+    <Resource Include="Assets\nvtr.ico" />
   </ItemGroup>
 </Project>

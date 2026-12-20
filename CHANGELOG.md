@@ -9,6 +9,7 @@ Catches up with the latest version of m_w_h's guide.
 - Task #2 now also sets `"level": "debug"` to `"error"` in NVIDIA App's `product-config.json` (found by u/TRTSC).
 - Before applying or undoing changes on the installed driver/app, NVTR asks you to close NVIDIA App and the NVIDIA Control Panel if they're open. While open they can lock their files or write their own settings back over the changes.
 - A reminder that driver and NVIDIA App updates put these files back, so NVTR needs to run again after updating either.
+- NVTR's logo in the sidebar, and a new app icon (an N with a down arrow).
 
 ### Removed
 
