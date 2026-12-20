@@ -1,7 +1,7 @@
 <Window x:Class="NvidiaTelemetryReducer.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="NVTR Exostenza Edition™ v0.0.5"
+        Title="NVTR Exostenza Edition™ v0.0.5.1"
         Width="1140" Height="820"
         MinWidth="960" MinHeight="640"
         WindowStartupLocation="CenterScreen"
@@ -35,7 +35,7 @@
                                        FontWeight="Bold"
                                        Foreground="{StaticResource TextPrimary}" />
                         </StackPanel>
-                        <TextBlock Text="EXOSTENZA EDITION™ • v0.0.5"
+                        <TextBlock Text="EXOSTENZA EDITION™ • v0.0.5.1"
                                    FontSize="9.5"
                                    FontWeight="SemiBold"
                                    Foreground="{StaticResource TextMuted}"
@@ -95,7 +95,7 @@
                                    FontSize="10"
                                    Foreground="{StaticResource TextMuted}"
                                    HorizontalAlignment="Center" />
-                        <TextBlock Text="Info: m_w_h • v0.0.5"
+                        <TextBlock Text="Info: m_w_h • v0.0.5.1"
                                    FontSize="9.5"
                                    Foreground="{StaticResource TextMuted}"
                                    HorizontalAlignment="Center"
