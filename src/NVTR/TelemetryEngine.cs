@@ -393,7 +393,7 @@ namespace NvidiaTelemetryReducer
     internal sealed class TelemetryEngine
     {
         public const string AppName = "NVTR Exostenza Edition™";
-        public const string AppVersion = "v0.0.5.1";
+        public const string AppVersion = "v0.0.6";
         public const string GitHubUrl = "https://github.com/NVTR-Dev/NVTR";
         public const string Developers = "Exostenza and Brian (indep-arg)";
         public const string InfoCredit = "m_w_h";

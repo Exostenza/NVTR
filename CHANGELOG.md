@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [0.0.6] - 2026-12-20
 
 Catches up with the latest version of m_w_h's guide.
 
