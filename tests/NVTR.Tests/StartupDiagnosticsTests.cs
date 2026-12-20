@@ -27,6 +27,32 @@ public sealed class StartupDiagnosticsTests : IDisposable
     }
 
     [Fact]
+    public void Damaged_ledger_gets_a_warning_line_with_the_parked_file_and_backups()
+    {
+        string path = _tmp.WriteFile("changes.json", "{ not json");
+        var ledger = new LedgerStore(path);
+
+        var lines = TelemetryEngine.BuildStartupDiagnostics(_tmp.Path, ledger);
+
+        string expected = TelemetryEngine.FormatLedgerSetAsideWarning(
+            ledger.LastSetAside!, System.IO.Path.Combine(_tmp.Path, "backups"));
+        Assert.Contains("[WARN] " + expected, lines);
+        Assert.Contains("changes.json couldn't be read, kept as", expected);
+        Assert.Contains(ledger.LastSetAside!, expected);
+    }
+
+    [Fact]
+    public void Healthy_ledger_has_no_warning_line()
+    {
+        var ledger = new LedgerStore(_tmp.Combine("changes.json"));
+        ledger.Append(new TrackedChange { SessionId = "s1" });
+
+        var lines = TelemetryEngine.BuildStartupDiagnostics(_tmp.Path, ledger);
+
+        Assert.DoesNotContain(lines, l => l.StartsWith("[WARN]"));
+    }
+
+    [Fact]
     public void Unreadable_ledger_does_not_break_diagnostics()
     {
         string path = _tmp.WriteFile("changes.json", "{}");

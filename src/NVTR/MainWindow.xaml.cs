@@ -35,6 +35,10 @@ namespace NvidiaTelemetryReducer
         private bool _suppressSettingsSave = true;
         private bool _settingsDirty;
         private readonly bool _initialized;
+        private bool _ledgerWarningShown;
+
+        // Set by App when the startup diagnostics found changes.json damaged and parked it.
+        internal string? StartupLedgerSetAside { get; set; }
 
         [DllImport("dwmapi.dll")]
         private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
@@ -145,6 +149,30 @@ namespace NvidiaTelemetryReducer
                 // Old backups stay where they are, so a failed copy loses nothing. It just retries next launch.
                 AppendLog($"[WARN] Could not copy old backups from {DataPaths.LegacyTempBackupRoot}: {ex.Message}", LogSeverity.Warning);
             }
+        }
+
+        protected override void OnContentRendered(EventArgs e)
+        {
+            base.OnContentRendered(e);
+            if (_ledgerWarningShown) return;
+            _ledgerWarningShown = true;
+
+            // The startup diagnostics normally park it first; the engine's own load is the fallback.
+            string? aside = StartupLedgerSetAside;
+            string? message = null;
+            if (aside != null)
+            {
+                message = TelemetryEngine.FormatLedgerSetAsideWarning(aside, DataPaths.BackupRoot);
+            }
+            else if (_engine.Ledger.LastSetAside is { } late)
+            {
+                message = TelemetryEngine.FormatLedgerSetAsideWarning(late, DataPaths.BackupRoot);
+                AppendLog("[WARN] " + message, LogSeverity.Warning);
+            }
+            if (message == null) return;
+
+            Dispatcher.BeginInvoke(() => MessageBox.Show(this, message, "Undo history set aside",
+                MessageBoxButton.OK, MessageBoxImage.Warning));
         }
 
         protected override void OnSourceInitialized(EventArgs e)

@@ -893,13 +893,19 @@ namespace NvidiaTelemetryReducer
             }
         }
 
-        public static void LogSessionStartupDiagnostics()
+        // Returns where the ledger was parked if this launch found it damaged, so the window can say so.
+        public static string? LogSessionStartupDiagnostics()
         {
-            foreach (string line in BuildStartupDiagnostics(DataPaths.DataRoot, new LedgerStore(DataPaths.LedgerPath)))
+            var ledger = new LedgerStore(DataPaths.LedgerPath);
+            foreach (string line in BuildStartupDiagnostics(DataPaths.DataRoot, ledger))
             {
                 TryAppendRawLogLine(line);
             }
+            return ledger.LastSetAside;
         }
+
+        internal static string FormatLedgerSetAsideWarning(string asidePath, string backupRoot) =>
+            $"changes.json couldn't be read, kept as {asidePath}. Undo can't see those changes; backups are still in {backupRoot}.";
 
         // First thing in nvtr.log every launch, so a pasted log already says what machine and state it came from.
         internal static List<string> BuildStartupDiagnostics(string dataRoot, LedgerStore ledger)
@@ -921,6 +927,11 @@ namespace NvidiaTelemetryReducer
             catch (Exception ex)
             {
                 lines.Add($"Ledger: (couldn't read {ledger.Path}: {ex.Message})");
+            }
+
+            if (ledger.LastSetAside != null)
+            {
+                lines.Add("[WARN] " + FormatLedgerSetAsideWarning(ledger.LastSetAside, Path.Combine(dataRoot, "backups")));
             }
 
             foreach (string driver in ReadNvidiaDriverInfo())
