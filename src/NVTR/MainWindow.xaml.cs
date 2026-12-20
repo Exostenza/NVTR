@@ -672,6 +672,21 @@ namespace NvidiaTelemetryReducer
                 return;
             }
 
+            if (_scope is TargetScope.PreInstallOnly or TargetScope.Both &&
+                !string.IsNullOrWhiteSpace(prePath) && Directory.Exists(prePath))
+            {
+                // Reads the DriverStore folder list, so off the UI thread.
+                string? refusal = await Task.Run(() => _engine.WhyPreInstallRefused(prePath));
+                if (refusal != null)
+                {
+                    AppendLog($"[ERROR] Pre-install folder refused: {refusal}.", LogSeverity.Error);
+                    MessageBox.Show(this,
+                        "That looks like an installed or system folder. Pick the folder you extracted the NVIDIA installer to.",
+                        "Wrong folder", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    return;
+                }
+            }
+
             bool needsAdmin = selected.Any(t =>
                 t.RequiresAdmin && (_scope != TargetScope.PreInstallOnly || t.IsPostInstallOnly));
 

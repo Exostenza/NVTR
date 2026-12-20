@@ -62,6 +62,52 @@ namespace NvidiaTelemetryReducer
             _ => "unknown change kind"
         };
 
+        // Apply patches everything under the pre-install folder elevated, and undo refuses system folders and
+        // anything behind a reparse point. So apply has to refuse the same places, or it changes files undo
+        // can't put back. Returns why the folder is refused, or null if it's fine.
+        public static string? WhyPreInstallRootRefused(string path, UndoTargets targets, string dataRoot)
+        {
+            string full;
+            try
+            {
+                full = Path.GetFullPath(path);
+            }
+            catch
+            {
+                return "not a valid path";
+            }
+
+            if (!IsPlainFullPath(full)) return "not a plain drive path";
+            if (string.Equals(Path.GetPathRoot(full), full, StringComparison.OrdinalIgnoreCase)) return "it's a whole drive";
+
+            string folder = full.TrimEnd('\\');
+
+            if (targets.ProtectedRoots.Any(r => IsSameOrUnder(folder, r))) return "it's a system folder";
+            if (targets.LiveRoots.Any(r => IsSameOrUnder(folder, r))) return "it's inside an installed NVIDIA folder";
+            if (targets.LiveRoots.Any(r => IsSameOrUnder(r, folder))) return "it contains an installed NVIDIA folder";
+            if (IsSameOrUnder(folder, dataRoot)) return "it's NVTR's own data folder";
+            if (IsSameOrUnder(dataRoot, folder)) return "it contains NVTR's own data folder";
+
+            try
+            {
+                if (Directory.Exists(folder) && DataPaths.IsReparsePoint(folder)) return "it's a junction or link";
+            }
+            catch
+            {
+                return "can't tell if it's a junction or link";
+            }
+            if (HasReparsePointOnPath(folder)) return "a folder on its path is a junction or link";
+
+            return null;
+        }
+
+        private static bool IsSameOrUnder(string path, string root)
+        {
+            string p = path.TrimEnd('\\');
+            string r = root.TrimEnd('\\');
+            return string.Equals(p, r, StringComparison.OrdinalIgnoreCase) || IsUnder(p, r);
+        }
+
         private static readonly string[] LiveFileNames =
         {
             "arguments.txt", "McpServerPlugin.dll", "NvAppMcpServer.exe",

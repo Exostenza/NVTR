@@ -418,6 +418,7 @@ namespace NvidiaTelemetryReducer
 
         private bool _liveSystemModified;
         private string _activePreInstallPath = "";
+        private string? _preInstallRefusal;
         private TargetScope _activeScope = TargetScope.AfterInstallOnly;
         private PluginCleanupMode _activePluginMode = PluginCleanupMode.DisableLoadOnly;
         private string _activeTaskId = "";
@@ -468,6 +469,11 @@ namespace NvidiaTelemetryReducer
 
             return new UndoTargets(Path.GetFullPath(BackupRoot), live, protectedRoots);
         }
+
+        // Why the pre-install folder can't be patched, or null if it can. The data folder is the parent of the backups.
+        internal string? WhyPreInstallRefused(string path) =>
+            UndoPlanner.WhyPreInstallRootRefused(path, _undoTargets(),
+                Path.GetDirectoryName(Path.GetFullPath(BackupRoot)) ?? BackupRoot);
 
         // Every caller gets its own controllers and disposes them. These used to live in one static array that
         // the next caller disposed, so opening the Targets page mid-run killed the controllers the run was using
@@ -1342,6 +1348,20 @@ namespace NvidiaTelemetryReducer
             _activePluginMode = options.PluginMode;
 
             var summary = new RunSummary();
+
+            // Before anything else, so a refused folder never gets as far as stopping a service.
+            _preInstallRefusal = null;
+            if (_activeScope is TargetScope.PreInstallOnly or TargetScope.Both &&
+                !string.IsNullOrWhiteSpace(_activePreInstallPath) && Directory.Exists(_activePreInstallPath))
+            {
+                _preInstallRefusal = WhyPreInstallRefused(_activePreInstallPath);
+                if (_preInstallRefusal != null)
+                {
+                    log($"[ERROR] Not running: the pre-install folder '{_activePreInstallPath}' was refused, {_preInstallRefusal}.", LogSeverity.Error);
+                    return summary;
+                }
+            }
+
             var roots = GetActiveRoots();
 
             log($"Session started — {AppName} {AppVersion} (Scope: {options.Scope}, Task #6 Mode: {options.PluginMode})", LogSeverity.Header);
@@ -1400,7 +1420,8 @@ namespace NvidiaTelemetryReducer
 
             if (_activeScope is TargetScope.PreInstallOnly or TargetScope.Both)
             {
-                if (!string.IsNullOrWhiteSpace(_activePreInstallPath) && Directory.Exists(_activePreInstallPath))
+                if (!string.IsNullOrWhiteSpace(_activePreInstallPath) && Directory.Exists(_activePreInstallPath) &&
+                    _preInstallRefusal == null)
                 {
                     roots.Add(Path.GetFullPath(_activePreInstallPath));
                 }
