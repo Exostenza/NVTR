@@ -8,6 +8,10 @@ updates:
     open-pull-requests-limit: 5
     commit-message:
       prefix: "[deps]"
+    ignore:
+      # System.* packages track the .NET version. We're on .NET 10, so 11.x isn't for us.
+      - dependency-name: "System.*"
+        update-types: ["version-update:semver-major"]
     groups:
       nuget-minor-patch:
         update-types: [minor, patch]
