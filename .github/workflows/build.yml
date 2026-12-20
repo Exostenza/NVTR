@@ -20,7 +20,7 @@ jobs:
           global-json-file: global.json
 
       - name: Build
-        run: dotnet build NVTR.sln -c Release
+        run: dotnet build NVTR.sln -c Release -warnaserror
 
       - name: Test
         run: dotnet test NVTR.sln -c Release --no-build

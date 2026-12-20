@@ -36,7 +36,7 @@ jobs:
           "prerelease=$(if ($tag.Contains('-')) { 'true' } else { 'false' })" >> $env:GITHUB_OUTPUT
 
       - name: Test
-        run: dotnet test NVTR.sln -c Release
+        run: dotnet test NVTR.sln -c Release -warnaserror
 
       - name: Publish
         run: >
