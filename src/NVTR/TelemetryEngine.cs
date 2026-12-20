@@ -2041,6 +2041,13 @@ namespace NvidiaTelemetryReducer
                     }
 
                     outTxt = Regex.Replace(outTxt, @"(""(?i:logLevel)""\s*:\s*)[1-6]\b", "${1}0");
+
+                    // From the guide (found by u/TRTSC): NVIDIA App's product-config.json uses "level" instead of LogLevel.
+                    // Only that file though, "level" means other things in other .json files.
+                    if (Path.GetFileName(f).Equals("product-config.json", StringComparison.OrdinalIgnoreCase))
+                    {
+                        outTxt = Regex.Replace(outTxt, @"(""level""\s*:\s*)""debug""", "${1}\"error\"");
+                    }
                     return outTxt;
                 }, log))
                 {
