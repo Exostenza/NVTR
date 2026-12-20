@@ -300,7 +300,7 @@ and avoid editing .INF files unless you plan to re-sign NV_DISP.CAT.
 
             footer.Children.Add(new TextBlock
             {
-                Text = "Embedded offline copy — always matches this build.",
+                Text = "Offline copy, always matches this version.",
                 FontSize = 11,
                 Foreground = (Brush)FindResource("TextSecondary"),
                 VerticalAlignment = VerticalAlignment.Center

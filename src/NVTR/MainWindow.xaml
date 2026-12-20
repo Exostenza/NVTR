@@ -91,11 +91,11 @@
                                     Click="OpenBackupButton_Click"
                                     Margin="3,0,0,0" />
                         </UniformGrid>
-                        <TextBlock Text="Dev: Exostenza &amp; indep-arg • Info: m_w_h"
+                        <TextBlock Text="Dev: Exostenza &amp; Brian (indep-arg)"
                                    FontSize="10"
                                    Foreground="{StaticResource TextMuted}"
                                    HorizontalAlignment="Center" />
-                        <TextBlock Text="v0.0.5 • Native WPF • GPL-3.0"
+                        <TextBlock Text="Info: m_w_h • v0.0.5"
                                    FontSize="9.5"
                                    Foreground="{StaticResource TextMuted}"
                                    HorizontalAlignment="Center"
@@ -165,7 +165,7 @@
                                        FontWeight="SemiBold"
                                        Foreground="{StaticResource TextPrimary}" />
                             <TextBlock x:Name="PageSubtitleText"
-                                       Text="One-click safe configuration  •  v0.0.5"
+                                       Text="Safe defaults in one click"
                                        FontSize="12"
                                        Foreground="{StaticResource TextSecondary}"
                                        Margin="0,2,0,0" />
@@ -223,17 +223,17 @@
                                             Click="OpenSystemProtectionButton_Click" />
                                 </StackPanel>
                                 <StackPanel VerticalAlignment="Center">
-                                    <TextBlock Text="RECOMMENDED FIRST STEP  •  CREATE A SYSTEM RESTORE POINT"
+                                    <TextBlock Text="FIRST, MAKE A RESTORE POINT"
                                                FontSize="11"
                                                FontWeight="Bold"
                                                Foreground="{StaticResource AccentWarn}"
                                                Margin="0,0,0,4" />
-                                    <TextBlock Text="Create a Windows restore point before making any changes so you can roll back your system if anything breaks."
+                                    <TextBlock Text="If anything goes wrong you can roll Windows back to it."
                                                FontSize="12.5"
                                                Foreground="{StaticResource TextPrimary}"
                                                TextWrapping="Wrap" />
                                     <TextBlock x:Name="RestorePointStatusBasicText"
-                                               Text="Status: Not created in this session yet."
+                                               Text="Status: none made this session yet."
                                                FontSize="11"
                                                Foreground="{StaticResource TextSecondary}"
                                                Margin="0,5,0,0"
@@ -249,12 +249,12 @@
                                 Padding="22,20"
                                 Margin="0,0,0,16">
                             <StackPanel>
-                                <TextBlock Text="ONE-CLICK SAFE CONFIGURATION (AFTER-INSTALL ONLY)"
+                                <TextBlock Text="SAFE DEFAULTS FOR YOUR INSTALLED DRIVER AND APP"
                                            FontSize="11"
                                            FontWeight="Bold"
                                            Foreground="{StaticResource NvGreen}"
                                            Margin="0,0,0,8" />
-                                <TextBlock Text="Applies the recommended post-install telemetry reduction profile on the live system without modifying signed .INF files or deleting driver/AI binaries."
+                                <TextBlock Text="Turns NVIDIA's logging and telemetry down on what's already installed. Doesn't touch signed .INF files and doesn't delete anything."
                                            FontSize="13"
                                            Foreground="{StaticResource TextPrimary}"
                                            TextWrapping="Wrap"
@@ -262,10 +262,10 @@
                                            Margin="0,0,0,14" />
 
                                 <StackPanel Margin="0,0,0,16">
-                                    <TextBlock Text="•  Tasks #1–#4: Reduce LogLevel (1–6 → 0) in .CONF, .JSON, .NVI, and Display.NvContainer\arguments.txt" FontSize="12" Foreground="{StaticResource TextSecondary}" Margin="0,2,0,2" TextWrapping="Wrap" />
-                                    <TextBlock Text="•  Task #6: Set DisableLoad=1 in registry for _NvGSTPlugin, _NvTopps, and _DisplayDriverRAS (DisableLoadOnly — keeps DLLs intact)" FontSize="12" Foreground="{StaticResource TextSecondary}" Margin="0,2,0,2" TextWrapping="Wrap" />
-                                    <TextBlock Text="•  Task #9: Set post-install registry LogLevel=0 for NvcDispCorePlugin and Watchdog" FontSize="12" Foreground="{StaticResource TextSecondary}" Margin="0,2,0,2" TextWrapping="Wrap" />
-                                    <TextBlock Text="•  Task #10: Override prod.otel.kaizen.nvidia.com → 0.0.0.0 in NvTelemetry.json" FontSize="12" Foreground="{StaticResource TextSecondary}" Margin="0,2,0,2" TextWrapping="Wrap" />
+                                    <TextBlock Text="•  #1 to #4: LogLevel 1-6 to 0 in NVIDIA .conf, .json and .nvi files and in Display.NvContainer\arguments.txt" FontSize="12" Foreground="{StaticResource TextSecondary}" Margin="0,2,0,2" TextWrapping="Wrap" />
+                                    <TextBlock Text="•  #6: stops the _NvGSTPlugin, _NvTopps and _DisplayDriverRAS plugins from loading (the DLLs stay)" FontSize="12" Foreground="{StaticResource TextSecondary}" Margin="0,2,0,2" TextWrapping="Wrap" />
+                                    <TextBlock Text="•  #9: LogLevel 0 for NvcDispCorePlugin and Watchdog in the registry" FontSize="12" Foreground="{StaticResource TextSecondary}" Margin="0,2,0,2" TextWrapping="Wrap" />
+                                    <TextBlock Text="•  #10: points the telemetry endpoint in NvTelemetry.json to 0.0.0.0" FontSize="12" Foreground="{StaticResource TextSecondary}" Margin="0,2,0,2" TextWrapping="Wrap" />
                                 </StackPanel>
 
                                 <WrapPanel VerticalAlignment="Center">
@@ -284,7 +284,7 @@
                                 </WrapPanel>
 
                                 <TextBlock x:Name="BasicLastActionText"
-                                           Text="No basic preset run in this session yet."
+                                           Text="Not run yet this session."
                                            FontSize="11"
                                            Foreground="{StaticResource TextMuted}"
                                            Margin="0,12,0,0"
@@ -297,7 +297,7 @@
                                 BorderThickness="1"
                                 CornerRadius="2"
                                 Padding="16,12">
-                            <TextBlock Text="All modified files and registry keys are backed up before changes are written. Running NVIDIA services can lock files, so they are stopped automatically before live-system changes and restarted afterward. Administrator privileges are required for live system/HKLM changes, and DriverStore\FileRepository modifications temporarily elevate to TrustedInstaller rights."
+                            <TextBlock Text="Everything NVTR changes is backed up first and can be undone from the Activity Log. The NVIDIA services are stopped while files change and started again after. Needs admin rights; files in DriverStore are written with TrustedInstaller rights."
                                        FontSize="12"
                                        Foreground="{StaticResource AccentWarn}"
                                        TextWrapping="Wrap" />
@@ -328,7 +328,7 @@
                                         Style="{StaticResource NvSecondaryButton}"
                                         Click="RestartServicesButton_Click"
                                         Margin="12,0,0,0" />
-                                <TextBlock Text="Live system files or registry keys were modified. Restart NVDisplay.ContainerLocalSystem and NvContainerLocalSystem (or reboot) for all changes to take effect."
+                                <TextBlock Text="Files or registry values changed. Restart the NVIDIA services (or reboot) so they pick up the changes."
                                            Foreground="{StaticResource AccentInfo}"
                                            FontSize="12"
                                            VerticalAlignment="Center"
@@ -357,17 +357,17 @@
                                             Click="OpenSystemProtectionButton_Click" />
                                 </StackPanel>
                                 <StackPanel VerticalAlignment="Center">
-                                    <TextBlock Text="RECOMMENDED FIRST STEP  •  CREATE A SYSTEM RESTORE POINT"
+                                    <TextBlock Text="FIRST, MAKE A RESTORE POINT"
                                                FontSize="11"
                                                FontWeight="Bold"
                                                Foreground="{StaticResource AccentWarn}"
                                                Margin="0,0,0,4" />
-                                    <TextBlock Text="Create a Windows restore point before making any changes so you can roll back your system if anything breaks."
+                                    <TextBlock Text="If anything goes wrong you can roll Windows back to it."
                                                FontSize="12.5"
                                                Foreground="{StaticResource TextPrimary}"
                                                TextWrapping="Wrap" />
                                     <TextBlock x:Name="RestorePointStatusTasksText"
-                                               Text="Status: Not created in this session yet."
+                                               Text="Status: none made this session yet."
                                                FontSize="11"
                                                Foreground="{StaticResource TextSecondary}"
                                                Margin="0,5,0,0"
@@ -439,7 +439,7 @@
                                             Margin="8,0,0,0" />
                                 </Grid>
                                 <TextBlock x:Name="PreInstallWarningText"
-                                           Text="Set a valid extracted installer root folder (e.g., extracted via 7-Zip) to enable Pre-Install tasks."
+                                           Text="Pick the folder you extracted the driver installer to (7-Zip works) to use the pre-install tasks."
                                            Foreground="{StaticResource AccentWarn}"
                                            FontSize="11"
                                            Margin="0,6,0,0"
@@ -483,7 +483,7 @@
                                             <TextBlock Text="PRE / POST" FontSize="9" FontWeight="Bold" Foreground="{StaticResource AccentInfo}" />
                                         </Border>
                                     </StackPanel>
-                                    <TextBlock Text="Recursively replaces &quot;LogLevel&quot;: 1–6 with &quot;LogLevel&quot;: 0 in all NVIDIA App and driver .CONF files." FontSize="12" Foreground="{StaticResource TextSecondary}" Margin="0,3,0,0" TextWrapping="Wrap" />
+                                    <TextBlock Text="Sets &quot;LogLevel&quot;: 1-6 to 0 in the NVIDIA App and driver .conf files." FontSize="12" Foreground="{StaticResource TextSecondary}" Margin="0,3,0,0" TextWrapping="Wrap" />
                                 </StackPanel>
                             </DockPanel>
                         </Border>
@@ -499,7 +499,7 @@
                                             <TextBlock Text="PRE / POST" FontSize="9" FontWeight="Bold" Foreground="{StaticResource AccentInfo}" />
                                         </Border>
                                     </StackPanel>
-                                    <TextBlock Text="Inserts &quot;logLevel&quot;: 0 after &quot;logSizeLimit&quot; when omitted in the enclosing object, and replaces existing &quot;LogLevel&quot;/&quot;logLevel&quot;: 1–6 with 0." FontSize="12" Foreground="{StaticResource TextSecondary}" Margin="0,3,0,0" TextWrapping="Wrap" />
+                                    <TextBlock Text="Sets &quot;logLevel&quot;: 1-6 to 0 in .json files, and adds &quot;logLevel&quot;: 0 next to &quot;logSizeLimit&quot; where it's missing." FontSize="12" Foreground="{StaticResource TextSecondary}" Margin="0,3,0,0" TextWrapping="Wrap" />
                                 </StackPanel>
                             </DockPanel>
                         </Border>
@@ -515,7 +515,7 @@
                                             <TextBlock Text="PRE / POST" FontSize="9" FontWeight="Bold" Foreground="{StaticResource AccentInfo}" />
                                         </Border>
                                     </StackPanel>
-                                    <TextBlock Text="Replaces &quot;LogLevel&quot; value=&quot;1–6&quot; with &quot;LogLevel&quot; value=&quot;0&quot; while preserving UTF-16/UTF-8 file encoding." FontSize="12" Foreground="{StaticResource TextSecondary}" Margin="0,3,0,0" TextWrapping="Wrap" />
+                                    <TextBlock Text="Sets &quot;LogLevel&quot; value=&quot;1-6&quot; to 0 in the installer .nvi files. Keeps the file encoding." FontSize="12" Foreground="{StaticResource TextSecondary}" Margin="0,3,0,0" TextWrapping="Wrap" />
                                 </StackPanel>
                             </DockPanel>
                         </Border>
@@ -531,7 +531,7 @@
                                             <TextBlock Text="PRE / POST" FontSize="9" FontWeight="Bold" Foreground="{StaticResource AccentInfo}" />
                                         </Border>
                                     </StackPanel>
-                                    <TextBlock Text="Replaces multiline -l &lt;1–6&gt; entries with -l 0 inside Display.NvContainer\arguments.txt (CRLF-safe)." FontSize="12" Foreground="{StaticResource TextSecondary}" Margin="0,3,0,0" TextWrapping="Wrap" />
+                                    <TextBlock Text="Sets -l 1-6 to -l 0 in Display.NvContainer\arguments.txt." FontSize="12" Foreground="{StaticResource TextSecondary}" Margin="0,3,0,0" TextWrapping="Wrap" />
                                 </StackPanel>
                             </DockPanel>
                         </Border>
@@ -554,7 +554,7 @@
                                             <TextBlock Text="POST-ONLY" FontSize="9" FontWeight="Bold" Foreground="{StaticResource AccentWarn}" />
                                         </Border>
                                     </StackPanel>
-                                    <TextBlock Text="Removes *\Plugins\aiuser\McpServerPlugin.dll and *\McpServer\NvAppMcpServer.exe after install (backed up first)." FontSize="12" Foreground="{StaticResource TextSecondary}" Margin="0,3,0,0" TextWrapping="Wrap" />
+                                    <TextBlock Text="Deletes McpServerPlugin.dll and NvAppMcpServer.exe, the NVIDIA App AI server. Backed up first." FontSize="12" Foreground="{StaticResource TextSecondary}" Margin="0,3,0,0" TextWrapping="Wrap" />
                                 </StackPanel>
                             </DockPanel>
                         </Border>
@@ -571,7 +571,7 @@
                                                 <TextBlock Text="POST-ONLY" FontSize="9" FontWeight="Bold" Foreground="{StaticResource AccentWarn}" />
                                             </Border>
                                         </StackPanel>
-                                        <TextBlock Text="Targets _NvGSTPlugin, _NvTopps, and _DisplayDriverRAS. Leaves _NvMsgBusBroadcast.dll and NvProfileUpdaterPlugin.dll intact." FontSize="12" Foreground="{StaticResource TextSecondary}" Margin="0,3,0,0" TextWrapping="Wrap" />
+                                        <TextBlock Text="Stops _NvGSTPlugin, _NvTopps and _DisplayDriverRAS. _NvMsgBusBroadcast.dll and NvProfileUpdaterPlugin.dll aren't touched." FontSize="12" Foreground="{StaticResource TextSecondary}" Margin="0,3,0,0" TextWrapping="Wrap" />
                                     </StackPanel>
                                 </DockPanel>
                                 <StackPanel x:Name="Task6ModePanel" Margin="0,12,0,2">
@@ -609,7 +609,7 @@
                                             <TextBlock Text="POST-ONLY" FontSize="9" FontWeight="Bold" Foreground="{StaticResource AccentWarn}" />
                                         </Border>
                                     </StackPanel>
-                                    <TextBlock Text="Sets LogLevel=0 under NvcDispCorePlugin and Watchdog, and updates Watchdog\Session Parameters (-r -l # -p → -r -l 0 -p). Avoids editing signed .INFs." FontSize="12" Foreground="{StaticResource TextSecondary}" Margin="0,3,0,0" TextWrapping="Wrap" />
+                                    <TextBlock Text="LogLevel 0 for NvcDispCorePlugin and Watchdog, and -l 0 in the Watchdog\Session parameters. No .INF edits needed." FontSize="12" Foreground="{StaticResource TextSecondary}" Margin="0,3,0,0" TextWrapping="Wrap" />
                                 </StackPanel>
                             </DockPanel>
                         </Border>
@@ -632,7 +632,7 @@
                                             <TextBlock Text="PRE-ONLY • RE-SIGN REQUIRED" FontSize="9" FontWeight="Bold" Foreground="#FF6B6B" />
                                         </Border>
                                     </StackPanel>
-                                    <TextBlock Text="Sets LogLevel DWORD to 0x00000000, inserts missing LogLevel lines after LogFile entries, and patches -r -l # -p to 0. Requires re-signing NV_DISP.CAT." FontSize="12" Foreground="{StaticResource TextSecondary}" Margin="0,3,0,0" TextWrapping="Wrap" />
+                                    <TextBlock Text="LogLevel 0 in the driver .INF, adds the missing LogLevel lines and sets -r -l # -p to 0. You'll need to re-sign NV_DISP.CAT." FontSize="12" Foreground="{StaticResource TextSecondary}" Margin="0,3,0,0" TextWrapping="Wrap" />
                                 </StackPanel>
                             </DockPanel>
                         </Border>
@@ -648,7 +648,7 @@
                                             <TextBlock Text="PRE-ONLY • RE-SIGN REQUIRED" FontSize="9" FontWeight="Bold" Foreground="#FF6B6B" />
                                         </Border>
                                     </StackPanel>
-                                    <TextBlock Text="Sets NvSupportNvtopps = 0 and NvSupportTelemetry = 0 in Display.Driver .INF files (noted as appearing inert). Requires re-signing NV_DISP.CAT." FontSize="12" Foreground="{StaticResource TextSecondary}" Margin="0,3,0,0" TextWrapping="Wrap" />
+                                    <TextBlock Text="Sets NvSupportNvtopps and NvSupportTelemetry to 0 in the .INF (they look like they do nothing). You'll need to re-sign NV_DISP.CAT." FontSize="12" Foreground="{StaticResource TextSecondary}" Margin="0,3,0,0" TextWrapping="Wrap" />
                                 </StackPanel>
                             </DockPanel>
                         </Border>
@@ -671,7 +671,7 @@
                                             <TextBlock Text="PRE / POST" FontSize="9" FontWeight="Bold" Foreground="{StaticResource AccentInfo}" />
                                         </Border>
                                     </StackPanel>
-                                    <TextBlock Text="Replaces prod.otel.kaizen.nvidia.com with 0.0.0.0 inside NvTelemetry.json (no re-signing required). Does not alter ops-gx.nvidia.com." FontSize="12" Foreground="{StaticResource TextSecondary}" Margin="0,3,0,0" TextWrapping="Wrap" />
+                                    <TextBlock Text="Replaces prod.otel.kaizen.nvidia.com with 0.0.0.0 in NvTelemetry.json. Leaves ops-gx.nvidia.com alone." FontSize="12" Foreground="{StaticResource TextSecondary}" Margin="0,3,0,0" TextWrapping="Wrap" />
                                 </StackPanel>
                             </DockPanel>
                         </Border>
@@ -724,7 +724,7 @@
                             </Grid>
                         </Border>
 
-                        <TextBlock Text="DETECTED AFTER-INSTALL DIRECTORIES (INCLUDING NV_DISP.CAT PACKAGES)"
+                        <TextBlock Text="INSTALLED NVIDIA FOLDERS FOUND"
                                    FontSize="11"
                                    FontWeight="Bold"
                                    Foreground="{StaticResource NvGreen}"
@@ -733,7 +733,7 @@
                             <StackPanel x:Name="AfterInstallListPanel" />
                         </Border>
 
-                        <TextBlock Text="DETECTED PRE-INSTALL DISPLAY.DRIVER DIRECTORIES"
+                        <TextBlock Text="EXTRACTED DRIVER FOLDERS FOUND"
                                    FontSize="11"
                                    FontWeight="Bold"
                                    Foreground="{StaticResource NvGreen}"
@@ -742,7 +742,7 @@
                             <StackPanel x:Name="PreInstallListPanel" />
                         </Border>
 
-                        <TextBlock Text="SETTINGS, LOG &amp; BACKUP LOCATIONS"
+                        <TextBlock Text="WHERE NVTR KEEPS ITS FILES"
                                    FontSize="11"
                                    FontWeight="Bold"
                                    Foreground="{StaticResource NvGreen}"
@@ -799,12 +799,13 @@
                             <Button Content="Open AppData" Style="{StaticResource NvSecondaryButton}" Click="OpenAppDataButton_Click" Margin="0,0,8,0" />
                             <Button Content="Report Issue" Style="{StaticResource NvSecondaryButton}" Click="ReportIssueButton_Click" Margin="0,0,8,0" />
                             <Button Content="Copy Log" Style="{StaticResource NvSecondaryButton}" Click="CopyLogButton_Click" Margin="0,0,8,0" />
-                            <Button Content="Clear View" ToolTip="Clears the on-screen view only. The persistent nvtr.log file is retained." Style="{StaticResource NvSecondaryButton}" Click="ClearLogButton_Click" />
+                            <Button Content="Clear View" ToolTip="Only clears this view, nvtr.log keeps everything." Style="{StaticResource NvSecondaryButton}" Click="ClearLogButton_Click" />
                         </StackPanel>
-                        <TextBlock Text="SESSION ACTIVITY LOG (24-HOUR TIME)"
+                        <TextBlock Text="ACTIVITY LOG"
                                    FontSize="11"
                                    FontWeight="Bold"
                                    Foreground="{StaticResource NvGreen}"
+                                   TextTrimming="CharacterEllipsis"
                                    VerticalAlignment="Center" />
                     </DockPanel>
 
@@ -834,15 +835,15 @@
                     <StackPanel Margin="24,20,24,28">
                         <Border Background="{StaticResource BgCard}" BorderBrush="{StaticResource BorderSubtle}" BorderThickness="1" CornerRadius="2" Padding="20,18" Margin="0,0,0,16">
                             <StackPanel>
-                                <TextBlock Text="ATTRIBUTION, DEVELOPER &amp; COMMUNITY" FontSize="11" FontWeight="Bold" Foreground="{StaticResource NvGreen}" Margin="0,0,0,10" />
+                                <TextBlock Text="CREDITS" FontSize="11" FontWeight="Bold" Foreground="{StaticResource NvGreen}" Margin="0,0,0,10" />
                                 <TextBlock TextWrapping="Wrap" FontSize="13" Foreground="{StaticResource TextPrimary}" LineHeight="21">
                                     Developed by <Bold>Exostenza</Bold> and <Bold>Brian (indep-arg)</Bold>.
                                 </TextBlock>
                                 <TextBlock TextWrapping="Wrap" FontSize="13" Foreground="{StaticResource TextPrimary}" LineHeight="21" Margin="0,4,0,0">
-                                    Technical information used to build this program was supplied by <Bold>m_w_h</Bold>.
+                                    Based on the guide by <Bold>m_w_h</Bold>.
                                 </TextBlock>
                                 <TextBlock Margin="0,12,0,0" FontSize="12" Foreground="{StaticResource TextSecondary}" TextWrapping="Wrap">
-                                    Original source:
+                                    m_w_h's original post:
                                     <Hyperlink Foreground="{StaticResource NvGreen}"
                                                NavigateUri="https://www.reddit.com/r/nvidia/comments/1ya4riv/game_ready_studio_driver_62147_faqdiscussion/19u49wxxko6w2/"
                                                RequestNavigate="SourceLink_RequestNavigate">
@@ -850,7 +851,7 @@
                                     </Hyperlink>
                                 </TextBlock>
                                 <TextBlock Margin="0,6,0,0" FontSize="12" Foreground="{StaticResource TextSecondary}" TextWrapping="Wrap">
-                                    GitHub repository:
+                                    GitHub:
                                     <Hyperlink Foreground="{StaticResource NvGreen}"
                                                NavigateUri="https://github.com/NVTR-Dev/NVTR"
                                                RequestNavigate="SourceLink_RequestNavigate">
@@ -858,7 +859,7 @@
                                     </Hyperlink>
                                 </TextBlock>
                                 <TextBlock Margin="0,6,0,12" FontSize="12" Foreground="{StaticResource TextSecondary}" TextWrapping="Wrap">
-                                    Official discussion thread (Guru3D):
+                                    Guru3D thread:
                                     <Hyperlink Foreground="{StaticResource NvGreen}"
                                                NavigateUri="https://forums.guru3d.com/threads/nvidia-telemetry-logging-reducer.462827/"
                                                RequestNavigate="SourceLink_RequestNavigate">
@@ -889,7 +890,7 @@
                             <StackPanel>
                                 <TextBlock Text="DISCLAIMER &amp; LICENSE (GPL-3.0)" FontSize="11" FontWeight="Bold" Foreground="{StaticResource NvGreen}" Margin="0,0,0,8" />
                                 <TextBlock TextWrapping="Wrap" FontSize="12" Foreground="{StaticResource TextSecondary}" LineHeight="19" Margin="0,0,0,12">
-                                    Provided strictly &quot;as is&quot; without warranty. Modifying .INF files without re-signing NV_DISP.CAT, deleting DLL/MCP binaries, or editing HKLM registry entries is performed solely at the user&apos;s own risk. Back up your system and verify backups before making changes.
+                                    No warranty, use it at your own risk. Editing .INF files without re-signing NV_DISP.CAT, deleting DLLs or editing the registry can break your driver install, so make a restore point first.
                                 </TextBlock>
                                 <Border Background="#111111" BorderBrush="{StaticResource BorderSubtle}" BorderThickness="1" Padding="14">
                                     <TextBlock xml:space="preserve" FontFamily="{StaticResource MonoFont}" FontSize="11" Foreground="{StaticResource TextSecondary}" TextWrapping="Wrap" LineHeight="17">NVTR - NVIDIA App &amp; Driver Telemetry Reducer
