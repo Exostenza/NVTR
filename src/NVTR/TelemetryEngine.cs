@@ -1759,7 +1759,7 @@ namespace NvidiaTelemetryReducer
             if (UndoPlanner.HasReparsePointOnPath(target))
             {
                 summary.Failed++;
-                log($"[UNDO] [ERROR] #{entry.Sequence} refused: a folder on the way to '{target}' is a junction or link, " +
+                log($"[UNDO] [ERROR] #{entry.Sequence} refused: '{target}' or a folder on the way to it is a junction or link, " +
                     "so the write could land somewhere else. Left as is.", LogSeverity.Error);
                 return;
             }

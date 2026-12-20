@@ -2,6 +2,30 @@ using NvidiaTelemetryReducer;
 
 namespace NVTR.Tests;
 
+// Creating a symlink needs Developer Mode or an elevated shell; skip (visibly) where it can't be done.
+public sealed class SymlinkFactAttribute : FactAttribute
+{
+    public SymlinkFactAttribute()
+    {
+        string probe = Path.Combine(Path.GetTempPath(), "nvtr-tests", "symlink-probe-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            Directory.CreateDirectory(probe);
+            string file = Path.Combine(probe, "a.txt");
+            File.WriteAllText(file, "x");
+            File.CreateSymbolicLink(Path.Combine(probe, "l.txt"), file);
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
+        {
+            Skip = "Needs Developer Mode or an elevated shell to create symlinks.";
+        }
+        finally
+        {
+            try { Directory.Delete(probe, recursive: true); } catch { }
+        }
+    }
+}
+
 public sealed class EngineUndoTests : IDisposable
 {
     private sealed class FakeScope(bool active) : ITrustedInstallerScope
@@ -153,21 +177,13 @@ public sealed class EngineUndoTests : IDisposable
         Assert.Contains(_log, l => l.Contains("changes.json"));
     }
 
-    [Fact]
+    [SymlinkFact]
     public void Target_that_is_a_symlink_is_refused()
     {
         string victim = _tmp.WriteFile(@"outside\x.json", "original");
         string link = _tmp.Combine(@"nvidia\x.json");
         Directory.CreateDirectory(Path.GetDirectoryName(link)!);
-        try
-        {
-            File.CreateSymbolicLink(link, victim);
-        }
-        catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
-        {
-            // No Developer Mode / admin on this machine, nothing to test here (xunit 2.x has no runtime skip).
-            return;
-        }
+        File.CreateSymbolicLink(link, victim);
         _ledger.Append(Forged(link, victim, live: true));
 
         var summary = NewEngine().UndoEntries(Log);
