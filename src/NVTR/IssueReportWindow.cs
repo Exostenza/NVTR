@@ -69,14 +69,14 @@ namespace NvidiaTelemetryReducer
             var headerStack = new StackPanel();
             headerStack.Children.Add(new TextBlock
             {
-                Text = "DIAGNOSTIC EXPORT",
+                Text = "REPORT A PROBLEM",
                 FontSize = 10,
                 FontWeight = FontWeights.Bold,
                 Foreground = (Brush)FindResource("NvGreen")
             });
             headerStack.Children.Add(new TextBlock
             {
-                Text = "Export Issue Report (.txt)",
+                Text = "Save a report (.txt)",
                 FontSize = 17,
                 FontWeight = FontWeights.SemiBold,
                 Foreground = (Brush)FindResource("TextPrimary"),
@@ -95,7 +95,7 @@ namespace NvidiaTelemetryReducer
 
             body.Children.Add(new TextBlock
             {
-                Text = $"Creates a plain-text diagnostic file containing version {TelemetryEngine.AppVersion}, OS/.NET info, active and saved settings, the current session log, and the last 200 lines of nvtr.log so issues can be diagnosed and patched. Submit it via GitHub ({TelemetryEngine.GitHubUrl}) or the Guru3D thread.",
+                Text = $"Makes a .txt with your NVTR version, Windows and .NET info, your settings, this session's log and the last 200 lines of nvtr.log. Attach it to a GitHub issue ({TelemetryEngine.GitHubUrl}) or post it in the Guru3D thread.",
                 FontSize = 12,
                 Foreground = (Brush)FindResource("TextSecondary"),
                 TextWrapping = TextWrapping.Wrap,
@@ -104,7 +104,7 @@ namespace NvidiaTelemetryReducer
 
             body.Children.Add(new TextBlock
             {
-                Text = "WHAT IS NOT WORKING? (OPTIONAL)",
+                Text = "WHAT'S WRONG? (OPTIONAL)",
                 FontSize = 10,
                 FontWeight = FontWeights.Bold,
                 Foreground = (Brush)FindResource("TextMuted"),
@@ -115,7 +115,7 @@ namespace NvidiaTelemetryReducer
 
             body.Children.Add(new TextBlock
             {
-                Text = "STEPS TO REPRODUCE (OPTIONAL)",
+                Text = "HOW TO MAKE IT HAPPEN (OPTIONAL)",
                 FontSize = 10,
                 FontWeight = FontWeights.Bold,
                 Foreground = (Brush)FindResource("TextMuted"),
@@ -126,7 +126,7 @@ namespace NvidiaTelemetryReducer
 
             _scrubPathsCheck = new CheckBox
             {
-                Content = "Scrub Windows username from file paths (recommended before sharing publicly)",
+                Content = "Hide my Windows username in file paths (do this if you're posting it publicly)",
                 IsChecked = true,
                 Foreground = (Brush)FindResource("TextPrimary"),
                 FontSize = 12,
@@ -136,7 +136,7 @@ namespace NvidiaTelemetryReducer
 
             _includeSnapshotCheck = new CheckBox
             {
-                Content = "Include read-only NVIDIA driver, service, and NVTR registry snapshot",
+                Content = "Include NVIDIA driver, service and registry info (read only)",
                 IsChecked = true,
                 Foreground = (Brush)FindResource("TextPrimary"),
                 FontSize = 12
@@ -219,7 +219,7 @@ namespace NvidiaTelemetryReducer
             try
             {
                 Clipboard.SetText(GenerateReport());
-                MessageBox.Show(this, "Diagnostic report copied to clipboard.", "Copied",
+                MessageBox.Show(this, "Report copied.", "Copied",
                     MessageBoxButton.OK, MessageBoxImage.Information);
             }
             catch (Exception ex)
@@ -254,7 +254,7 @@ namespace NvidiaTelemetryReducer
                 TelemetryEngine.TryAppendRawLogLine($"[INFO] Issue diagnostic report exported: {dlg.FileName}");
 
                 var open = MessageBox.Show(this,
-                    $"Report saved to:\n{dlg.FileName}\n\nOpen folder with this file selected?",
+                    $"Saved to:\n{dlg.FileName}\n\nShow it in Explorer?",
                     "Report Saved",
                     MessageBoxButton.YesNo,
                     MessageBoxImage.Information);

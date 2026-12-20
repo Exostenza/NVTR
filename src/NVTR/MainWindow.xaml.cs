@@ -271,7 +271,7 @@ namespace NvidiaTelemetryReducer
             if (!_initialized) return;
             if (BasicNav.IsChecked == true)
             {
-                PageSubtitleText.Text = $"One-click safe configuration  •  {TelemetryEngine.AppVersion}";
+                PageSubtitleText.Text = "Safe defaults in one click";
                 return;
             }
 
@@ -486,7 +486,7 @@ namespace NvidiaTelemetryReducer
 
             _settingsDirty = true;
             SaveSettings();
-            StatusText.Text = "Defaults restored (Task #6 ON — DisableLoad).";
+            StatusText.Text = "Defaults restored.";
         }
 
         private void SyncUiFromTaskState()
@@ -603,13 +603,13 @@ namespace NvidiaTelemetryReducer
 
             _settingsDirty = true;
             SaveSettings();
-            BasicLastActionText.Text = $"Basic defaults applied and saved at {DateTime.Now:HH:mm:ss}.";
+            BasicLastActionText.Text = $"Saved and applied at {DateTime.Now:HH:mm:ss}.";
 
             if (!TelemetryEngine.IsAdmin())
             {
                 MessageBox.Show(this,
-                    "Basic settings were saved, but Administrator privileges are required to apply live system changes. Restart this executable as Administrator and click Enable Basic Settings again.",
-                    "Administrator Required",
+                    "Your settings are saved, but applying them needs admin rights. Run NVTR as administrator and click Enable Basic Settings again.",
+                    "Admin rights needed",
                     MessageBoxButton.OK,
                     MessageBoxImage.Warning);
                 return;
@@ -633,7 +633,7 @@ namespace NvidiaTelemetryReducer
             var selected = _engine.Tasks.Where(t => t.Enabled).ToList();
             if (selected.Count == 0)
             {
-                MessageBox.Show(this, "Enable at least one task before running.", "No Tasks Selected",
+                MessageBox.Show(this, "Turn on at least one task first.", "Nothing selected",
                     MessageBoxButton.OK, MessageBoxImage.Information);
                 return;
             }
@@ -641,8 +641,8 @@ namespace NvidiaTelemetryReducer
             string prePath = PreInstallPathBox.Text.Trim().Trim('"');
             if (_scope == TargetScope.PreInstallOnly && (string.IsNullOrWhiteSpace(prePath) || !Directory.Exists(prePath)))
             {
-                MessageBox.Show(this, "Select a valid Pre-Install extracted folder before running in Pre-Install Only mode.",
-                    "Pre-Install Path Missing", MessageBoxButton.OK, MessageBoxImage.Warning);
+                MessageBox.Show(this, "Pick the extracted installer folder first, Pre-Install Only needs it.",
+                    "No folder picked", MessageBoxButton.OK, MessageBoxImage.Warning);
                 return;
             }
 
@@ -652,8 +652,8 @@ namespace NvidiaTelemetryReducer
             if (needsAdmin && !TelemetryEngine.IsAdmin())
             {
                 MessageBox.Show(this,
-                    "One or more selected tasks require Administrator privileges. Restart this executable as Administrator or disable post-install/registry tasks.",
-                    "Administrator Required", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    "Some of the selected tasks need admin rights. Run NVTR as administrator, or turn off the post-install and registry tasks.",
+                    "Admin rights needed", MessageBoxButton.OK, MessageBoxImage.Warning);
                 return;
             }
 
@@ -721,8 +721,8 @@ namespace NvidiaTelemetryReducer
         {
             RestartBannerBorder.Visibility = Visibility.Visible;
             var result = MessageBox.Show(this,
-                "Live system files or registry keys were modified.\n\nRestart NVDisplay.ContainerLocalSystem and NvContainerLocalSystem now?",
-                "Restart NVIDIA Services",
+                "Files or registry values changed.\n\nRestart the NVIDIA services now?",
+                "Restart NVIDIA services",
                 MessageBoxButton.YesNo,
                 MessageBoxImage.Question);
 
@@ -742,8 +742,8 @@ namespace NvidiaTelemetryReducer
             if (!TelemetryEngine.IsAdmin())
             {
                 MessageBox.Show(this,
-                    "Undo touches NVIDIA files and registry keys, so it needs Administrator privileges. Restart this executable as Administrator and try again.",
-                    "Administrator Required", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    "Undo changes NVIDIA files and registry values, so it needs admin rights. Run NVTR as administrator and try again.",
+                    "Admin rights needed", MessageBoxButton.OK, MessageBoxImage.Warning);
                 return;
             }
 
@@ -801,7 +801,7 @@ namespace NvidiaTelemetryReducer
 
         private async Task<RestorePointResult> CreateRestorePointAsync()
         {
-            SetRestorePointStatus("Status: Creating restore point via Windows System Restore...", "AccentWarn");
+            SetRestorePointStatus("Status: making one, Windows can take a minute...", "AccentWarn");
             SetBusy(true, "Creating system restore point...");
 
             RestorePointResult result;
@@ -817,11 +817,11 @@ namespace NvidiaTelemetryReducer
             if (result.Success)
             {
                 _restorePointCreated = true;
-                SetRestorePointStatus($"Status: {result.Message} (\"{result.Description}\")", "NvGreen");
+                SetRestorePointStatus($"Status: {result.Message}", "NvGreen");
                 return result;
             }
 
-            SetRestorePointStatus($"Status: Failed — {result.Message}", "AccentDangerText");
+            SetRestorePointStatus($"Status: couldn't make one. {result.Message}", "AccentDangerText");
 
             if (result.ProtectionDisabled)
             {
@@ -891,7 +891,7 @@ namespace NvidiaTelemetryReducer
         {
             if (_isBusy) return;
             RefreshTargetsView();
-            StatusText.Text = "Targets and service status refreshed.";
+            StatusText.Text = "Refreshed.";
         }
 
         private void RefreshTargetsView()
@@ -915,7 +915,7 @@ namespace NvidiaTelemetryReducer
             {
                 AfterInstallListPanel.Children.Add(new TextBlock
                 {
-                    Text = "No NVIDIA after-install directories found on this system.",
+                    Text = "No installed NVIDIA folders found.",
                     Foreground = (Brush)FindResource("TextMuted"),
                     FontSize = 12
                 });
@@ -943,7 +943,7 @@ namespace NvidiaTelemetryReducer
             {
                 PreInstallListPanel.Children.Add(new TextBlock
                 {
-                    Text = "No Pre-Install folder selected.",
+                    Text = "No pre-install folder picked.",
                     Foreground = (Brush)FindResource("TextMuted"),
                     FontSize = 12
                 });
@@ -952,7 +952,7 @@ namespace NvidiaTelemetryReducer
             {
                 PreInstallListPanel.Children.Add(new TextBlock
                 {
-                    Text = $"No Display.Driver subfolder detected under {prePath}.",
+                    Text = $"No Display.Driver folder under {prePath}.",
                     Foreground = (Brush)FindResource("AccentWarn"),
                     FontSize = 12,
                     TextWrapping = TextWrapping.Wrap
@@ -1058,7 +1058,7 @@ namespace NvidiaTelemetryReducer
         {
             _logBuffer.Clear();
             LogRichTextBox.Document.Blocks.Clear();
-            StatusText.Text = "Session log view cleared (persistent nvtr.log retained).";
+            StatusText.Text = "View cleared, nvtr.log keeps everything.";
         }
 
         private void SourceLink_RequestNavigate(object sender, RequestNavigateEventArgs e)
