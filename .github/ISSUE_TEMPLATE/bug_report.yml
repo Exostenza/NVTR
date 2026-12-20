@@ -1,0 +1,43 @@
+name: Bug report
+description: Something broke or didn't do what it should
+labels: [bug]
+body:
+  - type: input
+    id: nvtr-version
+    attributes:
+      label: NVTR version
+      placeholder: v0.0.5
+    validations:
+      required: true
+  - type: input
+    id: windows-build
+    attributes:
+      label: Windows build
+      description: Run `winver` and copy the version and OS build.
+      placeholder: 24H2 (OS Build 26100.2605)
+    validations:
+      required: true
+  - type: input
+    id: driver-version
+    attributes:
+      label: NVIDIA driver version
+      placeholder: "566.36"
+    validations:
+      required: true
+  - type: textarea
+    id: report
+    attributes:
+      label: Diagnostic report
+      description: In NVTR, click "Report Issue", save the report and drag the file here.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: What you clicked, in order, and what happened vs. what you expected.
+      placeholder: |
+        1. Basic mode, Apply
+        2. ...
+    validations:
+      required: true
