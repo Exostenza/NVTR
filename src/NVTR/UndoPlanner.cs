@@ -106,7 +106,6 @@ namespace NvidiaTelemetryReducer
                 if (dataRoots.Any(r => IsSameOrUnder(r, folder))) return "it contains NVTR's own data folder";
             }
 
-            if (InAnotherUsersProfile(final, targets, finalPath)) return "it's in another user's profile";
             return null;
         }
 
@@ -155,11 +154,12 @@ namespace NvidiaTelemetryReducer
             if (WithFinalPaths(t.ProtectedRoots, finalPath).Any(r => IsUnder(final, r))) return "pre-install target really lands in a system folder";
             if (WithFinalPaths(t.LiveRoots, finalPath).Any(r => IsUnder(final, r))) return "pre-install target really lands in an installed NVIDIA folder";
             if (WithFinalPaths(new[] { dataRoot }, finalPath).Any(r => IsUnder(final, r))) return "pre-install target really lands in NVTR's own data folder";
-            if (InAnotherUsersProfile(final, t, finalPath)) return "pre-install target really lands in another user's profile";
             return null;
         }
 
-        // Elevated, NVTR can write into any profile; only this user's and Public are its business.
+        // Only for a redirected live root: no real setup points %LocalAppData%\NVIDIA into someone else's profile.
+        // The pre-install folder can sit anywhere (over-the-shoulder elevation runs NVTR as the admin, while the
+        // installer is in the standard user's Downloads).
         private static bool InAnotherUsersProfile(string final, UndoTargets t, Func<string, string?> finalPath)
         {
             if (string.IsNullOrWhiteSpace(t.ProfilesRoot)) return false;

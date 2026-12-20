@@ -255,11 +255,11 @@ public sealed class EngineUndoTests : IDisposable
 
     [Theory]
     [InlineData(@"Users\other\stuff", true, false)]
-    [InlineData(@"Users\other\stuff", false, false)]
+    [InlineData(@"Users\other\stuff", false, true)]
     [InlineData(@"Users\me\OneDrive\nv", true, true)]
     [InlineData(@"Users\Public\nv", true, true)]
     [InlineData(@"Users\me\OneDrive\nv", false, true)]
-    public void Redirect_into_a_profile_is_only_fine_for_this_user_or_public(string into, bool live, bool restored)
+    public void Live_redirect_into_a_profile_is_only_fine_for_this_user_or_public_preinstall_anywhere(string into, bool live, bool restored)
     {
         string real = _tmp.WriteFile(into + @"\x.json", "after");
         string link = live ? @"local\NVIDIA" : @"extracted\link";

@@ -108,17 +108,25 @@ public sealed class PreInstallPathTests : IDisposable
         _tmp.Combine("Users"), _tmp.Combine(@"Users\me"));
 
     [Theory]
-    [InlineData(@"Users\other\Downloads", false)]
-    [InlineData(@"Users\me\Downloads", true)]
-    [InlineData(@"Users\Public\Downloads", true)]
-    public void A_junction_into_a_profile_is_only_fine_for_this_user_or_public(string into, bool accepted)
+    [InlineData(@"Users\other\Downloads")]
+    [InlineData(@"Users\me\Downloads")]
+    [InlineData(@"Users\Public\Downloads")]
+    public void A_junction_into_any_profile_is_accepted(string into)
     {
         Directory.CreateDirectory(_tmp.Combine(into));
         _tmp.CreateJunction("link", _tmp.Combine(into));
 
-        string? why = UndoPlanner.WhyPreInstallRootRefused(_tmp.Combine("link"), TempTargets(), _tmp.Combine("data"));
+        Assert.Null(UndoPlanner.WhyPreInstallRootRefused(_tmp.Combine("link"), TempTargets(), _tmp.Combine("data")));
+    }
 
-        Assert.Equal(accepted, why == null);
+    // Over-the-shoulder elevation: NVTR runs as the admin, the installer is in the standard user's Downloads.
+    [Fact]
+    public void Preinstall_folder_in_another_users_downloads_is_accepted()
+    {
+        string folder = _tmp.Combine(@"Users\other\Downloads\581.80");
+        Directory.CreateDirectory(folder);
+
+        Assert.Null(UndoPlanner.WhyPreInstallRootRefused(folder, TempTargets(), _tmp.Combine("data")));
     }
 
     [Fact]
