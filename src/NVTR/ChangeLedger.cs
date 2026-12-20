@@ -153,7 +153,7 @@ namespace NvidiaTelemetryReducer
 
             // The first version just started over here, and the next save wiped the whole history.
             // Park the broken file next to it so the old entries can still be dug out by hand.
-            string aside = $"{Path}.corrupt-{DateTime.Now:yyyyMMdd_HHmmss_fff}";
+            string aside = $"{Path}.corrupt-{DateTime.Now.ToString("yyyyMMdd_HHmmss_fff", CultureInfo.InvariantCulture)}";
             File.Move(Path, aside);
             LastSetAside = aside;
             return new ChangeLedger();

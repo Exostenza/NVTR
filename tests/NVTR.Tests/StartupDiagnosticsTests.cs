@@ -20,10 +20,10 @@ public sealed class StartupDiagnosticsTests : IDisposable
         var lines = TelemetryEngine.BuildStartupDiagnostics(_tmp.Path, ledger);
 
         Assert.Contains(lines, l => l.Contains(TelemetryEngine.AppVersion));
-        Assert.Contains(lines, l => l.StartsWith("OS: ") && l.Contains("Runtime: "));
-        Assert.Contains(lines, l => l.StartsWith("Admin: ") && l.Contains($"DataRoot: {_tmp.Path}"));
+        Assert.Contains(lines, l => l.StartsWith("OS: ", StringComparison.Ordinal) && l.Contains("Runtime: "));
+        Assert.Contains(lines, l => l.StartsWith("Admin: ", StringComparison.Ordinal) && l.Contains($"DataRoot: {_tmp.Path}"));
         Assert.Contains("Ledger: 1 pending change(s) across 1 session(s), 1 reverted.", lines);
-        Assert.Contains(lines, l => l.StartsWith("NVIDIA driver: "));
+        Assert.Contains(lines, l => l.StartsWith("NVIDIA driver: ", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -49,7 +49,7 @@ public sealed class StartupDiagnosticsTests : IDisposable
 
         var lines = TelemetryEngine.BuildStartupDiagnostics(_tmp.Path, ledger);
 
-        Assert.DoesNotContain(lines, l => l.StartsWith("[WARN]"));
+        Assert.DoesNotContain(lines, l => l.StartsWith("[WARN]", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -60,7 +60,7 @@ public sealed class StartupDiagnosticsTests : IDisposable
 
         var lines = TelemetryEngine.BuildStartupDiagnostics(_tmp.Path, new LedgerStore(path));
 
-        Assert.Contains(lines, l => l.StartsWith("Ledger: (couldn't read"));
+        Assert.Contains(lines, l => l.StartsWith("Ledger: (couldn't read", StringComparison.Ordinal));
     }
 
     [Theory]

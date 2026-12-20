@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
@@ -182,9 +183,10 @@ namespace NvidiaTelemetryReducer
             {
                 IntPtr hwnd = new WindowInteropHelper(this).Handle;
                 int dark = 1;
-                DwmSetWindowAttribute(hwnd, 20, ref dark, sizeof(int));
+                // Title bar colors are cosmetic: an older Windows just ignores them, so the result is dropped.
+                _ = DwmSetWindowAttribute(hwnd, 20, ref dark, sizeof(int));
                 int captionColor = 0x00141414; // BGR for #141414
-                DwmSetWindowAttribute(hwnd, 35, ref captionColor, sizeof(int));
+                _ = DwmSetWindowAttribute(hwnd, 35, ref captionColor, sizeof(int));
             }
             catch { }
         }
@@ -592,7 +594,7 @@ namespace NvidiaTelemetryReducer
 
             Dispatcher.BeginInvoke(() =>
             {
-                string stamp = DateTime.Now.ToString("HH:mm:ss");
+                string stamp = DateTime.Now.ToString("HH:mm:ss", CultureInfo.CurrentCulture); // UI text: user's own clock format
                 string line = $"[{stamp}] {message}";
                 _logBuffer.AppendLine(line);
 
@@ -641,7 +643,7 @@ namespace NvidiaTelemetryReducer
 
             _settingsDirty = true;
             SaveSettings();
-            BasicLastActionText.Text = $"Saved and applied at {DateTime.Now:HH:mm:ss}.";
+            BasicLastActionText.Text = $"Saved and applied at {DateTime.Now.ToString("HH:mm:ss", CultureInfo.CurrentCulture)}.";
 
             if (!TelemetryEngine.IsAdmin())
             {
@@ -964,7 +966,7 @@ namespace NvidiaTelemetryReducer
             SetBusy(true, "Restarting NVIDIA services...");
             try
             {
-                await Task.Run(() => _engine.RestartNvidiaServices(AppendLog));
+                await Task.Run(() => TelemetryEngine.RestartNvidiaServices(AppendLog));
                 RestartBannerBorder.Visibility = Visibility.Collapsed;
             }
             finally

@@ -437,7 +437,7 @@ namespace NvidiaTelemetryReducer
             return procs.Length > 0;
         }
 
-        public string SessionId { get; } = DateTime.Now.ToString("yyyyMMdd_HHmmss");
+        public string SessionId { get; } = DateTime.Now.ToString("yyyyMMdd_HHmmss", CultureInfo.InvariantCulture);
         public string BackupRoot { get; }
         public string SessionBackup { get; }
 
@@ -598,11 +598,11 @@ namespace NvidiaTelemetryReducer
                 }
 
                 loaded.PreInstallPath ??= "";
-                if (!Enum.IsDefined(typeof(TargetScope), loaded.Scope))
+                if (!Enum.IsDefined(loaded.Scope))
                 {
                     loaded.Scope = TargetScope.AfterInstallOnly;
                 }
-                if (!Enum.IsDefined(typeof(PluginCleanupMode), loaded.PluginMode))
+                if (!Enum.IsDefined(loaded.PluginMode))
                 {
                     loaded.PluginMode = PluginCleanupMode.DisableLoadOnly;
                 }
@@ -690,7 +690,7 @@ namespace NvidiaTelemetryReducer
                         File.Move(logPath, oldPath, overwrite: true);
                     }
 
-                    string stamp = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss");
+                    string stamp = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
                     File.AppendAllText(logPath, $"[{stamp}] {message}{Environment.NewLine}",
                         new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
                 }
@@ -704,7 +704,7 @@ namespace NvidiaTelemetryReducer
         public static void TryAppendCrashLog(string source, Exception ex)
         {
             var sb = new StringBuilder();
-            sb.AppendLine($"[ERROR] Unhandled exception in {source}: {ex.GetType().FullName}: {ex.Message}");
+            sb.AppendLine(CultureInfo.InvariantCulture, $"[ERROR] Unhandled exception in {source}: {ex.GetType().FullName}: {ex.Message}");
             if (!string.IsNullOrWhiteSpace(ex.StackTrace))
             {
                 sb.AppendLine(ex.StackTrace);
@@ -714,7 +714,7 @@ namespace NvidiaTelemetryReducer
             int depth = 1;
             while (inner != null && depth <= 5)
             {
-                sb.AppendLine($"  Inner[{depth}] {inner.GetType().FullName}: {inner.Message}");
+                sb.AppendLine(CultureInfo.InvariantCulture, $"  Inner[{depth}] {inner.GetType().FullName}: {inner.Message}");
                 if (!string.IsNullOrWhiteSpace(inner.StackTrace))
                 {
                     sb.AppendLine(inner.StackTrace);
@@ -738,7 +738,7 @@ namespace NvidiaTelemetryReducer
                     output,
                     Regex.Escape(userProfile.TrimEnd('\\')),
                     @"C:\Users\<USER>",
-                    RegexOptions.IgnoreCase);
+                    RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
             }
 
             string userName = Environment.UserName;
@@ -748,7 +748,7 @@ namespace NvidiaTelemetryReducer
                     output,
                     $@"(\\Users\\){Regex.Escape(userName)}(?=[\\/\s""']|$)",
                     "$1<USER>",
-                    RegexOptions.IgnoreCase);
+                    RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
             }
 
             return output;
@@ -768,13 +768,13 @@ namespace NvidiaTelemetryReducer
 
             var sb = new StringBuilder();
             sb.AppendLine("================================================================================");
-            sb.AppendLine($"{AppName} {AppVersion} — Issue Diagnostic Report");
+            sb.AppendLine(CultureInfo.InvariantCulture, $"{AppName} {AppVersion} — Issue Diagnostic Report");
             sb.AppendLine("================================================================================");
-            sb.AppendLine($"Generated (24h):   {DateTimeOffset.Now:yyyy-MM-dd HH:mm:ss zzz}");
-            sb.AppendLine($"App Version:       {AppVersion}");
-            sb.AppendLine($"GitHub:            {GitHubUrl}");
-            sb.AppendLine($"Guru3D Thread:     {Guru3DUrl}");
-            sb.AppendLine($"Username Scrubbed: {(scrubUserPaths ? "YES" : "NO")}");
+            sb.AppendLine(CultureInfo.InvariantCulture, $"Generated (24h):   {DateTimeOffset.Now:yyyy-MM-dd HH:mm:ss zzz}");
+            sb.AppendLine(CultureInfo.InvariantCulture, $"App Version:       {AppVersion}");
+            sb.AppendLine(CultureInfo.InvariantCulture, $"GitHub:            {GitHubUrl}");
+            sb.AppendLine(CultureInfo.InvariantCulture, $"Guru3D Thread:     {Guru3DUrl}");
+            sb.AppendLine(CultureInfo.InvariantCulture, $"Username Scrubbed: {(scrubUserPaths ? "YES" : "NO")}");
             sb.AppendLine();
 
             sb.AppendLine("--- USER REPORT ---");
@@ -786,40 +786,40 @@ namespace NvidiaTelemetryReducer
             sb.AppendLine();
 
             sb.AppendLine("--- ENVIRONMENT ---");
-            sb.AppendLine($"OS VersionString:  {Environment.OSVersion.VersionString}");
-            sb.AppendLine($"Windows Details:   {ReadWindowsBuildInfo()}");
-            sb.AppendLine($"64-bit OS / Proc:  {Environment.Is64BitOperatingSystem} / {Environment.Is64BitProcess}");
-            sb.AppendLine($"Runtime:           {RuntimeInformation.FrameworkDescription}");
-            sb.AppendLine($"Process Arch:      {RuntimeInformation.ProcessArchitecture}");
-            sb.AppendLine($"Admin Privileges:  {(IsAdmin() ? "YES" : "NO")}");
-            sb.AppendLine($"App Directory:     {MaybeScrub(AppContext.BaseDirectory)}");
+            sb.AppendLine(CultureInfo.InvariantCulture, $"OS VersionString:  {Environment.OSVersion.VersionString}");
+            sb.AppendLine(CultureInfo.InvariantCulture, $"Windows Details:   {ReadWindowsBuildInfo()}");
+            sb.AppendLine(CultureInfo.InvariantCulture, $"64-bit OS / Proc:  {Environment.Is64BitOperatingSystem} / {Environment.Is64BitProcess}");
+            sb.AppendLine(CultureInfo.InvariantCulture, $"Runtime:           {RuntimeInformation.FrameworkDescription}");
+            sb.AppendLine(CultureInfo.InvariantCulture, $"Process Arch:      {RuntimeInformation.ProcessArchitecture}");
+            sb.AppendLine(CultureInfo.InvariantCulture, $"Admin Privileges:  {(IsAdmin() ? "YES" : "NO")}");
+            sb.AppendLine(CultureInfo.InvariantCulture, $"App Directory:     {MaybeScrub(AppContext.BaseDirectory)}");
             sb.AppendLine();
 
             sb.AppendLine("--- ACTIVE CONFIGURATION ---");
-            sb.AppendLine($"Scope:             {activeScope}");
-            sb.AppendLine($"PluginMode (#6):   {activePluginMode}");
-            sb.AppendLine($"PreInstallPath:    {(string.IsNullOrWhiteSpace(preInstallPath) ? "(empty)" : MaybeScrub(preInstallPath))}");
+            sb.AppendLine(CultureInfo.InvariantCulture, $"Scope:             {activeScope}");
+            sb.AppendLine(CultureInfo.InvariantCulture, $"PluginMode (#6):   {activePluginMode}");
+            sb.AppendLine(CultureInfo.InvariantCulture, $"PreInstallPath:    {(string.IsNullOrWhiteSpace(preInstallPath) ? "(empty)" : MaybeScrub(preInstallPath))}");
             if (!string.IsNullOrWhiteSpace(preInstallPath))
             {
                 bool exists = Directory.Exists(preInstallPath);
-                sb.AppendLine($"PreInstall Exists: {(exists ? "YES" : "NO")}");
+                sb.AppendLine(CultureInfo.InvariantCulture, $"PreInstall Exists: {(exists ? "YES" : "NO")}");
                 if (exists)
                 {
                     var preDirs = GetPreInstallDisplayDriverDirs(preInstallPath);
-                    sb.AppendLine($"Display.Driver #:  {preDirs.Count}");
+                    sb.AppendLine(CultureInfo.InvariantCulture, $"Display.Driver #:  {preDirs.Count}");
                 }
             }
             sb.AppendLine("Tasks:");
             foreach (var t in Tasks)
             {
-                sb.AppendLine($"  #{t.Id,-2} [{(t.Enabled ? "ON " : "OFF")}] {t.ScopeTag,-11} (Admin:{(t.RequiresAdmin ? "Y" : "N")}) {t.Name}");
+                sb.AppendLine(CultureInfo.InvariantCulture, $"  #{t.Id,-2} [{(t.Enabled ? "ON " : "OFF")}] {t.ScopeTag,-11} (Admin:{(t.RequiresAdmin ? "Y" : "N")}) {t.Name}");
             }
             sb.AppendLine();
 
             string settingsPath = GetSettingsFilePath();
             sb.AppendLine("--- SAVED SETTINGS FILE ---");
-            sb.AppendLine($"Path:   {MaybeScrub(settingsPath)}");
-            sb.AppendLine($"Exists: {(File.Exists(settingsPath) ? "YES" : "NO")}");
+            sb.AppendLine(CultureInfo.InvariantCulture, $"Path:   {MaybeScrub(settingsPath)}");
+            sb.AppendLine(CultureInfo.InvariantCulture, $"Exists: {(File.Exists(settingsPath) ? "YES" : "NO")}");
             if (File.Exists(settingsPath))
             {
                 try
@@ -828,7 +828,7 @@ namespace NvidiaTelemetryReducer
                 }
                 catch (Exception ex)
                 {
-                    sb.AppendLine($"(Could not read settings.json: {ex.Message})");
+                    sb.AppendLine(CultureInfo.InvariantCulture, $"(Could not read settings.json: {ex.Message})");
                 }
             }
             sb.AppendLine();
@@ -839,13 +839,13 @@ namespace NvidiaTelemetryReducer
                 sb.AppendLine("Display Adapters (NVIDIA):");
                 foreach (string line in ReadNvidiaDriverInfo())
                 {
-                    sb.AppendLine($"  {line}");
+                    sb.AppendLine(CultureInfo.InvariantCulture, $"  {line}");
                 }
 
                 sb.AppendLine("Services:");
                 foreach (string svc in NvidiaServices)
                 {
-                    sb.AppendLine($"  {svc}: {GetServiceStatus(svc)}");
+                    sb.AppendLine(CultureInfo.InvariantCulture, $"  {svc}: {GetServiceStatus(svc)}");
                 }
 
                 sb.AppendLine("Detected After-Install Directories:");
@@ -858,28 +858,28 @@ namespace NvidiaTelemetryReducer
                 {
                     foreach (string dir in afterRoots)
                     {
-                        sb.AppendLine($"  - {MaybeScrub(dir)}");
+                        sb.AppendLine(CultureInfo.InvariantCulture, $"  - {MaybeScrub(dir)}");
                     }
                 }
 
                 sb.AppendLine("NVTR-Managed Registry Values (read-only):");
                 foreach (string regLine in ReadManagedRegistrySnapshot())
                 {
-                    sb.AppendLine($"  {regLine}");
+                    sb.AppendLine(CultureInfo.InvariantCulture, $"  {regLine}");
                 }
                 sb.AppendLine();
             }
 
             sb.AppendLine("--- BACKUP DIRECTORY STATUS ---");
-            sb.AppendLine($"SessionId:         {SessionId}");
-            sb.AppendLine($"SessionBackup:     {MaybeScrub(SessionBackup)}");
-            sb.AppendLine($"Session Exists:    {(Directory.Exists(SessionBackup) ? "YES" : "NO")}");
+            sb.AppendLine(CultureInfo.InvariantCulture, $"SessionId:         {SessionId}");
+            sb.AppendLine(CultureInfo.InvariantCulture, $"SessionBackup:     {MaybeScrub(SessionBackup)}");
+            sb.AppendLine(CultureInfo.InvariantCulture, $"Session Exists:    {(Directory.Exists(SessionBackup) ? "YES" : "NO")}");
             if (Directory.Exists(SessionBackup))
             {
                 string filesDir = Path.Combine(SessionBackup, "files");
                 string regDir = Path.Combine(SessionBackup, "reg");
-                sb.AppendLine($"Backed-up Files:   {CountFilesSafe(filesDir)}");
-                sb.AppendLine($"Backed-up Regs:    {CountFilesSafe(regDir)}");
+                sb.AppendLine(CultureInfo.InvariantCulture, $"Backed-up Files:   {CountFilesSafe(filesDir)}");
+                sb.AppendLine(CultureInfo.InvariantCulture, $"Backed-up Regs:    {CountFilesSafe(regDir)}");
             }
             sb.AppendLine();
 
@@ -888,7 +888,7 @@ namespace NvidiaTelemetryReducer
             sb.AppendLine();
 
             string logPath = GetDefaultLogFilePath();
-            sb.AppendLine($"--- PERSISTENT LOG FILE TAIL (last 200 lines): {MaybeScrub(logPath)} ---");
+            sb.AppendLine(CultureInfo.InvariantCulture, $"--- PERSISTENT LOG FILE TAIL (last 200 lines): {MaybeScrub(logPath)} ---");
             if (File.Exists(logPath))
             {
                 try
@@ -897,7 +897,7 @@ namespace NvidiaTelemetryReducer
                     int start = Math.Max(0, lines.Length - 200);
                     if (start > 0)
                     {
-                        sb.AppendLine($"(... omitted {start} earlier line(s) ...)");
+                        sb.AppendLine(CultureInfo.InvariantCulture, $"(... omitted {start} earlier line(s) ...)");
                     }
                     for (int i = start; i < lines.Length; i++)
                     {
@@ -906,7 +906,7 @@ namespace NvidiaTelemetryReducer
                 }
                 catch (Exception ex)
                 {
-                    sb.AppendLine($"(Could not read persistent log file: {ex.Message})");
+                    sb.AppendLine(CultureInfo.InvariantCulture, $"(Could not read persistent log file: {ex.Message})");
                 }
             }
             else
@@ -1203,7 +1203,7 @@ namespace NvidiaTelemetryReducer
 
         // Returns every service we sent a stop to, even if it hadn't finished stopping yet:
         // it will stop eventually and whoever stopped it has to start it again.
-        public List<string> StopNvidiaServices(Action<string, LogSeverity> log)
+        public static List<string> StopNvidiaServices(Action<string, LogSeverity> log)
         {
             var stoppedNames = new List<string>();
             if (!IsAdmin())
@@ -1254,7 +1254,7 @@ namespace NvidiaTelemetryReducer
         }
 
         // True only if every target service ended up running.
-        public bool StartNvidiaServices(Action<string, LogSeverity> log, IEnumerable<string>? serviceNames = null)
+        public static bool StartNvidiaServices(Action<string, LogSeverity> log, IEnumerable<string>? serviceNames = null)
         {
             if (!IsAdmin())
             {
@@ -1281,7 +1281,7 @@ namespace NvidiaTelemetryReducer
             return allRunning;
         }
 
-        public void RestartNvidiaServices(Action<string, LogSeverity> log)
+        public static void RestartNvidiaServices(Action<string, LogSeverity> log)
         {
             if (!IsAdmin())
             {
@@ -2166,7 +2166,7 @@ namespace NvidiaTelemetryReducer
                             if (objStart >= 0 && objEnd > objStart)
                             {
                                 string objBody = outTxt.Substring(objStart, objEnd - objStart + 1);
-                                if (Regex.IsMatch(objBody, @"""logLevel""\s*:", RegexOptions.IgnoreCase))
+                                if (Regex.IsMatch(objBody, @"""logLevel""\s*:", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant))
                                 {
                                     return m.Value;
                                 }
@@ -2177,7 +2177,7 @@ namespace NvidiaTelemetryReducer
                         });
                     }
 
-                    outTxt = Regex.Replace(outTxt, @"(""(?i:logLevel)""\s*:\s*)[1-6]\b", "${1}0");
+                    outTxt = Regex.Replace(outTxt, @"(""(?i:logLevel)""\s*:\s*)[1-6]\b", "${1}0", RegexOptions.CultureInvariant);
 
                     // From the guide (found by u/TRTSC): NVIDIA App's product-config.json uses "level" instead of LogLevel.
                     // Only that file though, "level" means other things in other .json files.
@@ -2335,7 +2335,7 @@ namespace NvidiaTelemetryReducer
             int changed = 0;
             var rxLogFile = new Regex(
                 @"^(?<indent>[ \t]*)HKR\s*,\s*""(?<sub>[^""]+)""\s*,\s*LogFile\s*,[^\r\n]+(?<nl>\r?\n)",
-                RegexOptions.Multiline | RegexOptions.IgnoreCase);
+                RegexOptions.Multiline | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
             foreach (string inf in EnumerateFilesSafe(driverDirs, "*.inf"))
             {
@@ -2345,7 +2345,7 @@ namespace NvidiaTelemetryReducer
                         txt,
                         @"(LogLevel\s*,\s*%REG_DWORD%\s*,\s*0x0000000)[1-6]\b",
                         "${1}0",
-                        RegexOptions.IgnoreCase);
+                        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
                     outTxt = Regex.Replace(outTxt, WatchdogLogLevelPattern, WatchdogLogLevelReplacement);
 
@@ -2361,7 +2361,7 @@ namespace NvidiaTelemetryReducer
                         string localBlock = outTxt.Substring(windowStart, windowEnd - windowStart);
                         string subPattern = $@"^\s*HKR\s*,\s*""{Regex.Escape(subk)}""\s*,\s*LogLevel\b";
 
-                        if (Regex.IsMatch(localBlock, subPattern, RegexOptions.Multiline | RegexOptions.IgnoreCase))
+                        if (Regex.IsMatch(localBlock, subPattern, RegexOptions.Multiline | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant))
                         {
                             return m.Value;
                         }
@@ -2434,7 +2434,7 @@ namespace NvidiaTelemetryReducer
             foreach (string f in EnumerateFilesSafe(roots, "NvTelemetry.json"))
             {
                 if (UpdateTextFileIfChanged(f, txt =>
-                    Regex.Replace(txt, @"prod\.otel\.kaizen\.nvidia\.com", "0.0.0.0", RegexOptions.IgnoreCase), log))
+                    Regex.Replace(txt, @"prod\.otel\.kaizen\.nvidia\.com", "0.0.0.0", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant), log))
                 {
                     changed++;
                     log($"[URL] Updated: {f}", LogSeverity.Success);

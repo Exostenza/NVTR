@@ -4,7 +4,7 @@ namespace NVTR.Tests;
 
 // DataPaths is static, so anything that calls Initialize can't run in parallel with anything else that does.
 [CollectionDefinition("DataPaths", DisableParallelization = true)]
-public sealed class DataPathsCollection { }
+public sealed class DataPathsGroup { }
 
 [Collection("DataPaths")]
 public sealed class DataPathsTests : IDisposable
