@@ -388,6 +388,26 @@ namespace NvidiaTelemetryReducer
             "NvContainerLocalSystem"
         };
 
+        // Process name (no .exe) and what to call it in the UI. These two can keep files locked or write
+        // their own settings back over ours when they close, so the guide says to close them first.
+        private static readonly (string Process, string Name)[] NvidiaUiApps =
+        {
+            ("NVIDIA App", "NVIDIA App"),
+            ("nvcplui", "NVIDIA Control Panel")
+        };
+
+        public static List<string> FindOpenNvidiaApps() => FindOpenNvidiaApps(IsProcessRunning);
+
+        internal static List<string> FindOpenNvidiaApps(Func<string, bool> isRunning) =>
+            NvidiaUiApps.Where(app => isRunning(app.Process)).Select(app => app.Name).ToList();
+
+        private static bool IsProcessRunning(string processName)
+        {
+            var procs = Process.GetProcessesByName(processName);
+            foreach (var p in procs) p.Dispose();
+            return procs.Length > 0;
+        }
+
         public string SessionId { get; } = DateTime.Now.ToString("yyyyMMdd_HHmmss");
         public string BackupRoot { get; }
         public string SessionBackup { get; }
