@@ -1764,6 +1764,16 @@ namespace NvidiaTelemetryReducer
                 return;
             }
 
+            // Read the backup once and check those bytes, then write the same bytes: it can't be swapped in between,
+            // and nothing wrong ever reaches the target (or TrustedInstaller) in the first place.
+            byte[] backupBytes = File.ReadAllBytes(backup);
+            if (!string.Equals(Hashing.Sha256Bytes(backupBytes), entry.OriginalSha256, StringComparison.OrdinalIgnoreCase))
+            {
+                summary.Failed++;
+                log($"[UNDO] [ERROR] #{entry.Sequence} backup doesn't match what NVTR saved, left as is: '{target}' ({backup}).", LogSeverity.Error);
+                return;
+            }
+
             if (IsDriverStorePath(target))
             {
                 using (var ti = _enterTrustedInstaller(log))
@@ -1774,12 +1784,12 @@ namespace NvidiaTelemetryReducer
                         log($"[UNDO] [ERROR] #{entry.Sequence} not restored: couldn't get TrustedInstaller rights for '{target}'.", LogSeverity.Error);
                         return;
                     }
-                    RestoreFromBackup(entry, target, backup);
+                    RestoreFromBackup(entry, target, backupBytes);
                 }
             }
             else
             {
-                RestoreFromBackup(entry, target, backup);
+                RestoreFromBackup(entry, target, backupBytes);
             }
 
             // Ledger write and the re-hash stay outside the TI scope, same as apply.
@@ -1808,7 +1818,7 @@ namespace NvidiaTelemetryReducer
             return true;
         }
 
-        private static void RestoreFromBackup(TrackedChange entry, string target, string backup)
+        private static void RestoreFromBackup(TrackedChange entry, string target, byte[] backupBytes)
         {
             if (File.Exists(target))
             {
@@ -1824,7 +1834,7 @@ namespace NvidiaTelemetryReducer
                 if (!string.IsNullOrEmpty(parent)) Directory.CreateDirectory(parent);
             }
 
-            File.Copy(backup, target, overwrite: true);
+            File.WriteAllBytes(target, backupBytes);
             if (entry.OriginalAttributes.HasValue)
             {
                 try { File.SetAttributes(target, entry.OriginalAttributes.Value); } catch { }

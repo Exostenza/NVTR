@@ -145,6 +145,16 @@ namespace NvidiaTelemetryReducer
         // Folders that don't exist yet are fine: undo may have to recreate them.
         internal static bool HasReparsePointOnPath(string fullPath)
         {
+            // The file itself can be a symlink too, and a write would go through it.
+            try
+            {
+                if (File.Exists(fullPath) && DataPaths.IsReparsePoint(fullPath)) return true;
+            }
+            catch
+            {
+                return true;
+            }
+
             for (var dir = Directory.GetParent(fullPath); dir != null; dir = dir.Parent)
             {
                 try

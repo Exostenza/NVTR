@@ -168,6 +168,8 @@ namespace NvidiaTelemetryReducer
             using var stream = File.OpenRead(path);
             return Convert.ToHexString(SHA256.HashData(stream));
         }
+
+        public static string Sha256Bytes(byte[] data) => Convert.ToHexString(SHA256.HashData(data));
     }
 
     internal static class RegistryValues

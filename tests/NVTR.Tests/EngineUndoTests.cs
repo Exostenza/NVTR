@@ -153,7 +153,91 @@ public sealed class EngineUndoTests : IDisposable
         Assert.Contains(_log, l => l.Contains("changes.json"));
     }
 
+    [Fact]
+    public void Target_that_is_a_symlink_is_refused()
+    {
+        string victim = _tmp.WriteFile(@"outside\x.json", "original");
+        string link = _tmp.Combine(@"nvidia\x.json");
+        Directory.CreateDirectory(Path.GetDirectoryName(link)!);
+        try
+        {
+            File.CreateSymbolicLink(link, victim);
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
+        {
+            // No Developer Mode / admin on this machine, nothing to test here (xunit 2.x has no runtime skip).
+            return;
+        }
+        _ledger.Append(Forged(link, victim, live: true));
+
+        var summary = NewEngine().UndoEntries(Log);
+
+        Assert.Equal(1, summary.Failed);
+        Assert.Equal(0, summary.Restored);
+        Assert.Equal("original", File.ReadAllText(victim));
+        Assert.False(Assert.Single(_ledger.Load().Changes).Reverted);
+        Assert.Contains(_log, l => l.Contains("refused"));
+        Assert.Empty(_scopes);
+    }
+
     private List<string> Roots => new() { _tmp.Combine("nvidia") };
+
+    [Fact]
+    public void Tampered_backup_is_not_written_back()
+    {
+        string conf = _tmp.WriteFile(@"nvidia\nvtopps\nvtopps.conf", "{ \"LogLevel\": 4 }");
+        NewEngine().RunTask1Conf(Roots, Log);
+        File.WriteAllText(_ledger.Load().Changes[0].BackupPath!, "planted");
+
+        var summary = NewEngine().UndoEntries(Log);
+
+        Assert.Equal(1, summary.Failed);
+        Assert.Equal(0, summary.Restored);
+        Assert.Equal("{ \"LogLevel\": 0 }", File.ReadAllText(conf));
+        Assert.False(Assert.Single(_ledger.Load().Changes).Reverted);
+        Assert.Contains(_log, l => l.Contains("backup doesn't match"));
+    }
+
+    [Fact]
+    public void Tampered_backup_of_deleted_file_is_not_written_back()
+    {
+        string backup = _tmp.WriteFile(@"data\backups\s1\files\C\x\McpServerPlugin.dll", "dll bytes");
+        string target = _tmp.Combine("nvidia", "Plugins", "aiuser", "McpServerPlugin.dll");
+        _ledger.Append(new TrackedChange
+        {
+            Kind = ChangeKind.FileDeleted,
+            IsLiveSystem = true,
+            TargetPath = target,
+            BackupPath = backup,
+            OriginalSha256 = Hashing.Sha256File(backup)
+        });
+        File.WriteAllText(backup, "planted dll");
+
+        var summary = NewEngine().UndoEntries(Log);
+
+        Assert.Equal(1, summary.Failed);
+        Assert.Equal(0, summary.Restored);
+        Assert.False(File.Exists(target));
+        Assert.False(Assert.Single(_ledger.Load().Changes).Reverted);
+        Assert.Contains(_log, l => l.Contains("backup doesn't match"));
+    }
+
+    [Fact]
+    public void Tampered_backup_for_driverstore_never_enters_trustedinstaller()
+    {
+        string conf = _tmp.WriteFile(@"System32\DriverStore\FileRepository\nv_dispi.inf_amd64_x\Display.NvContainer\x.conf", "{ \"LogLevel\": 4 }");
+        var roots = new List<string> { _tmp.Combine("System32") };
+        NewEngine().RunTask1Conf(roots, Log);
+        File.WriteAllText(_ledger.Load().Changes[0].BackupPath!, "planted");
+        _scopes.Clear();
+
+        var summary = NewEngine().UndoEntries(Log);
+
+        Assert.Equal(1, summary.Failed);
+        Assert.Equal("{ \"LogLevel\": 0 }", File.ReadAllText(conf));
+        Assert.False(Assert.Single(_ledger.Load().Changes).Reverted);
+        Assert.Empty(_scopes);
+    }
 
     [Fact]
     public void Undo_restores_file_written_by_apply()
