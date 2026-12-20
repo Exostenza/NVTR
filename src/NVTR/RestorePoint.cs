@@ -133,7 +133,7 @@ namespace NvidiaTelemetryReducer
             Regex.IsMatch(
                 output,
                 @"not enabled|disabled|1058|0x80042302|0x80070422|no volumes|System Protection",
-                RegexOptions.IgnoreCase);
+                RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
         public static void OpenSystemProtectionDialog()
         {
@@ -219,15 +219,15 @@ namespace NvidiaTelemetryReducer
         private static string FormatExceptionDetails(Exception ex)
         {
             var sb = new StringBuilder();
-            sb.Append($"{ex.GetType().FullName} (HResult=0x{ex.HResult:X8}): {ex.Message}");
+            sb.Append(CultureInfo.InvariantCulture, $"{ex.GetType().FullName} (HResult=0x{ex.HResult:X8}): {ex.Message}");
             if (ex.InnerException != null)
             {
-                sb.Append($" | Inner: {ex.InnerException.GetType().Name} (0x{ex.InnerException.HResult:X8}): {ex.InnerException.Message}");
+                sb.Append(CultureInfo.InvariantCulture, $" | Inner: {ex.InnerException.GetType().Name} (0x{ex.InnerException.HResult:X8}): {ex.InnerException.Message}");
             }
             if (!string.IsNullOrWhiteSpace(ex.StackTrace))
             {
                 string compactStack = ex.StackTrace.Replace("\r", " ").Replace("\n", " | ").Trim();
-                sb.Append($" | Stack: {compactStack}");
+                sb.Append(CultureInfo.InvariantCulture, $" | Stack: {compactStack}");
             }
             return sb.ToString();
         }

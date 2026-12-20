@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only (with additional terms, see NOTICE)
 using System;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -235,7 +236,7 @@ namespace NvidiaTelemetryReducer
             {
                 Title = "Save NVTR Issue Diagnostic Report",
                 Filter = "Text Files (*.txt)|*.txt|All Files (*.*)|*.*",
-                FileName = $"NVTR_IssueReport_{TelemetryEngine.AppVersion}_{DateTime.Now:yyyyMMdd_HHmmss}.txt"
+                FileName = $"NVTR_IssueReport_{TelemetryEngine.AppVersion}_{DateTime.Now.ToString("yyyyMMdd_HHmmss", CultureInfo.InvariantCulture)}.txt"
             };
 
             string desktop = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
@@ -290,9 +291,10 @@ namespace NvidiaTelemetryReducer
             {
                 IntPtr hwnd = new WindowInteropHelper(this).Handle;
                 int dark = 1;
-                DwmSetWindowAttribute(hwnd, 20, ref dark, sizeof(int));
+                // Title bar colors are cosmetic: an older Windows just ignores them, so the result is dropped.
+                _ = DwmSetWindowAttribute(hwnd, 20, ref dark, sizeof(int));
                 int captionColor = 0x00141414;
-                DwmSetWindowAttribute(hwnd, 35, ref captionColor, sizeof(int));
+                _ = DwmSetWindowAttribute(hwnd, 35, ref captionColor, sizeof(int));
             }
             catch { }
         }

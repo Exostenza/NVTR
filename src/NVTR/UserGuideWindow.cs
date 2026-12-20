@@ -356,9 +356,10 @@ and avoid editing .INF files unless you plan to re-sign NV_DISP.CAT.
             {
                 IntPtr hwnd = new WindowInteropHelper(this).Handle;
                 int dark = 1;
-                DwmSetWindowAttribute(hwnd, 20, ref dark, sizeof(int));
+                // Title bar colors are cosmetic: an older Windows just ignores them, so the result is dropped.
+                _ = DwmSetWindowAttribute(hwnd, 20, ref dark, sizeof(int));
                 int captionColor = 0x00141414;
-                DwmSetWindowAttribute(hwnd, 35, ref captionColor, sizeof(int));
+                _ = DwmSetWindowAttribute(hwnd, 35, ref captionColor, sizeof(int));
             }
             catch { }
         }

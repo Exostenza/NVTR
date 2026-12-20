@@ -20,10 +20,40 @@ jobs:
           global-json-file: global.json
 
       - name: Build
-        run: dotnet build NVTR.sln -c Release
+        run: dotnet build NVTR.sln -c Release -warnaserror
 
       - name: Test
-        run: dotnet test NVTR.sln -c Release --no-build
+        run: dotnet test NVTR.sln -c Release --no-build --collect:"XPlat Code Coverage" --results-directory coverage
+
+      - name: Coverage summary
+        shell: pwsh
+        run: |
+          $files = @()
+          if (Test-Path coverage) {
+            $files = @(Get-ChildItem coverage -Recurse -Filter coverage.cobertura.xml)
+          }
+          if ($files.Count -eq 0) {
+            Write-Host '::warning::No coverage file found'
+            return
+          }
+          foreach ($f in $files) {
+            $rate = [double]([xml](Get-Content $f.FullName -Raw)).coverage.'line-rate'
+            "Line coverage: $(($rate * 100).ToString('N1', [cultureinfo]::InvariantCulture))%" | Add-Content $env:GITHUB_STEP_SUMMARY
+          }
+
+      - name: Check for vulnerable packages
+        shell: pwsh
+        env:
+          DOTNET_CLI_UI_LANGUAGE: en
+        run: |
+          $out = dotnet list NVTR.sln package --vulnerable --include-transitive | Out-String
+          $code = $LASTEXITCODE
+          Write-Host $out
+          if ($code -ne 0) { throw "dotnet list failed ($code)" }
+          if ($out -match 'has the following vulnerable packages') { throw 'Vulnerable packages found.' }
+          if ($out -notmatch 'no vulnerable packages') {
+            Write-Host '::warning::Could not confirm the vulnerability scan ran (feed unreachable?).'
+          }
 
       # Same exe the release workflow ships, kept as a run artifact for testing a branch before tagging.
       # It's only on the Actions run page, never on Releases.

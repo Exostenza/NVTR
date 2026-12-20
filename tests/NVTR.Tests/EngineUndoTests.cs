@@ -2,6 +2,30 @@ using NvidiaTelemetryReducer;
 
 namespace NVTR.Tests;
 
+// Creating a symlink needs Developer Mode or an elevated shell; skip (visibly) where it can't be done.
+public sealed class SymlinkFactAttribute : FactAttribute
+{
+    public SymlinkFactAttribute()
+    {
+        string probe = Path.Combine(Path.GetTempPath(), "nvtr-tests", "symlink-probe-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            Directory.CreateDirectory(probe);
+            string file = Path.Combine(probe, "a.txt");
+            File.WriteAllText(file, "x");
+            File.CreateSymbolicLink(Path.Combine(probe, "l.txt"), file);
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
+        {
+            Skip = "Needs Developer Mode or an elevated shell to create symlinks.";
+        }
+        finally
+        {
+            try { Directory.Delete(probe, recursive: true); } catch { }
+        }
+    }
+}
+
 public sealed class EngineUndoTests : IDisposable
 {
     private sealed class FakeScope(bool active) : ITrustedInstallerScope
@@ -23,15 +47,269 @@ public sealed class EngineUndoTests : IDisposable
 
     private void Log(string message, LogSeverity severity) => _log.Add($"{severity}: {message}");
 
-    private TelemetryEngine NewEngine() => new(_tmp.Combine("data", "backups"), _ledger, _ =>
+    private TelemetryEngine NewEngine(string? driverStoreRoot = null) => new(_tmp.Combine("data", "backups"), _ledger, _ =>
     {
         var scope = new FakeScope(_tiAvailable);
         _scopes.Add(scope);
         return scope;
     }, () => new UndoTargets(
         _tmp.Combine("data", "backups"),
-        new[] { _tmp.Combine("nvidia"), _tmp.Combine(@"System32\DriverStore\FileRepository\nv_dispi.inf_amd64_x") },
-        new[] { _tmp.Combine("Windows") }));
+        // local\NVIDIA stands in for %LocalAppData%\NVIDIA: a live root the user owns and can swap for a junction.
+        // ProgramData\NVIDIA stands in for C:\ProgramData\NVIDIA: under a system folder, but a standard user can
+        // create it (as a junction too) when it's missing.
+        new[] { _tmp.Combine("nvidia"), _tmp.Combine(@"System32\DriverStore\FileRepository\nv_dispi.inf_amd64_x"), _tmp.Combine(@"local\NVIDIA"), _tmp.Combine(@"ProgramData\NVIDIA") },
+        new[] { _tmp.Combine("Windows"), _tmp.Combine("System32"), _tmp.Combine("ProgramData") },
+        _tmp.Combine("Users"), _tmp.Combine(@"Users\me")),
+        driverStoreRoot ?? _tmp.Combine(@"System32\DriverStore\FileRepository"));
+
+    // A forged entry that undo would happily restore if nothing looked at the folders on the way.
+    private TrackedChange Forged(string target, string victim, bool live)
+    {
+        string payload = _tmp.WriteFile(@"data\backups\s1\files\" + Path.GetFileName(target), "planted");
+        return new TrackedChange
+        {
+            Kind = ChangeKind.FileModified,
+            IsLiveSystem = live,
+            TargetPath = target,
+            BackupPath = payload,
+            OriginalSha256 = Hashing.Sha256File(payload),
+            AfterSha256 = Hashing.Sha256File(victim)
+        };
+    }
+
+    [Fact]
+    public void Live_entry_behind_a_junction_is_refused_and_target_left_alone()
+    {
+        string victim = _tmp.WriteFile(@"outside\x.json", "original");
+        _tmp.CreateJunction(@"nvidia\link", _tmp.Combine("outside"));
+        _ledger.Append(Forged(_tmp.Combine(@"nvidia\link\x.json"), victim, live: true));
+
+        var summary = NewEngine().UndoEntries(Log);
+
+        Assert.Equal(1, summary.Failed);
+        Assert.Equal(0, summary.Restored);
+        Assert.Equal("original", File.ReadAllText(victim));
+        Assert.False(Assert.Single(_ledger.Load().Changes).Reverted);
+        Assert.Contains(_log, l => l.Contains("refused"));
+        Assert.Empty(_scopes);
+    }
+
+    [Fact]
+    public void Preinstall_entry_through_a_junction_into_a_system_folder_is_refused()
+    {
+        // The junction leads into the "system" folder, which the path itself never mentions.
+        string victim = _tmp.WriteFile(@"Windows\INF\x.inf", "original");
+        _tmp.CreateJunction(@"extracted\link", _tmp.Combine(@"Windows\INF"));
+        _ledger.Append(Forged(_tmp.Combine(@"extracted\link\x.inf"), victim, live: false));
+
+        var summary = NewEngine().UndoEntries(Log);
+
+        Assert.Equal(1, summary.Failed);
+        Assert.Equal(0, summary.Restored);
+        Assert.Equal("original", File.ReadAllText(victim));
+        Assert.False(Assert.Single(_ledger.Load().Changes).Reverted);
+        Assert.Contains(_log, l => l.Contains("refused"));
+        Assert.Empty(_scopes);
+    }
+
+    [Fact]
+    public void Preinstall_entry_through_a_junction_into_an_nvidia_folder_is_refused()
+    {
+        string victim = _tmp.WriteFile(@"nvidia\x.json", "original");
+        _tmp.CreateJunction(@"extracted\link", _tmp.Combine("nvidia"));
+        _ledger.Append(Forged(_tmp.Combine(@"extracted\link\x.json"), victim, live: false));
+
+        var summary = NewEngine().UndoEntries(Log);
+
+        Assert.Equal(1, summary.Failed);
+        Assert.Equal("original", File.ReadAllText(victim));
+        Assert.False(Assert.Single(_ledger.Load().Changes).Reverted);
+        Assert.Empty(_scopes);
+    }
+
+    // OneDrive, a junction to another drive, a mounted folder: where the installer sits is the user's call.
+    [Fact]
+    public void Preinstall_entry_through_a_junction_to_a_normal_folder_is_restored()
+    {
+        string real = _tmp.WriteFile(@"elsewhere\Display.Driver\nv_dispi.inf", "after");
+        _tmp.CreateJunction(@"extracted\link", _tmp.Combine("elsewhere"));
+        string backup = _tmp.WriteFile(@"data\backups\s1\files\nv_dispi.inf", "before");
+        _ledger.Append(new TrackedChange
+        {
+            Kind = ChangeKind.FileModified,
+            IsLiveSystem = false,
+            TargetPath = _tmp.Combine(@"extracted\link\Display.Driver\nv_dispi.inf"),
+            BackupPath = backup,
+            OriginalSha256 = Hashing.Sha256File(backup),
+            AfterSha256 = Hashing.Sha256File(real)
+        });
+
+        var summary = NewEngine().UndoEntries(Log);
+
+        Assert.Equal(1, summary.Restored);
+        Assert.Equal("before", File.ReadAllText(real));
+        Assert.Empty(_scopes);
+    }
+
+    private TrackedChange Restorable(string target, string backupName)
+    {
+        string backup = _tmp.WriteFile(@"data\backups\s1\files\" + backupName, "before");
+        return new TrackedChange
+        {
+            Kind = ChangeKind.FileModified,
+            IsLiveSystem = true,
+            TargetPath = target,
+            BackupPath = backup,
+            OriginalSha256 = Hashing.Sha256File(backup),
+            AfterSha256 = Hashing.Sha256File(target)
+        };
+    }
+
+    // A junction inside a folder the user owns can't borrow a DriverStore package's trust.
+    [Fact]
+    public void Junction_in_an_nvidia_folder_into_driverstore_is_refused()
+    {
+        string real = _tmp.WriteFile(@"System32\DriverStore\FileRepository\nv_dispi.inf_amd64_x\x.conf", "after");
+        _tmp.CreateJunction(@"nvidia\link", _tmp.Combine(@"System32\DriverStore\FileRepository\nv_dispi.inf_amd64_x"));
+        _ledger.Append(Restorable(_tmp.Combine(@"nvidia\link\x.conf"), "x.conf"));
+
+        var summary = NewEngine().UndoEntries(Log);
+
+        Assert.Equal(1, summary.Failed);
+        Assert.Equal("after", File.ReadAllText(real));
+        Assert.Empty(_scopes);
+    }
+
+    [Fact]
+    public void Junctioned_live_root_into_a_system_folder_is_refused()
+    {
+        string victim = _tmp.WriteFile(@"Windows\sys\x.json", "original");
+        _tmp.CreateJunction(@"local\NVIDIA", _tmp.Combine(@"Windows\sys"));
+        _ledger.Append(Forged(_tmp.Combine(@"local\NVIDIA\x.json"), victim, live: true));
+
+        var summary = NewEngine().UndoEntries(Log);
+
+        Assert.Equal(1, summary.Failed);
+        Assert.Equal("original", File.ReadAllText(victim));
+        Assert.False(Assert.Single(_ledger.Load().Changes).Reverted);
+        Assert.Empty(_scopes);
+    }
+
+    [Fact]
+    public void Junctioned_live_root_into_another_driverstore_package_is_refused()
+    {
+        string victim = _tmp.WriteFile(@"System32\DriverStore\FileRepository\other.inf_amd64_y\x.conf", "original");
+        _tmp.CreateJunction(@"local\NVIDIA", _tmp.Combine(@"System32\DriverStore\FileRepository\other.inf_amd64_y"));
+        _ledger.Append(Forged(_tmp.Combine(@"local\NVIDIA\x.conf"), victim, live: true));
+
+        var summary = NewEngine().UndoEntries(Log);
+
+        Assert.Equal(1, summary.Failed);
+        Assert.Equal("original", File.ReadAllText(victim));
+        Assert.False(Assert.Single(_ledger.Load().Changes).Reverted);
+        Assert.Empty(_scopes);
+    }
+
+    // Moving %LocalAppData%\NVIDIA to another drive or OneDrive is the user's call.
+    [Fact]
+    public void Junctioned_live_root_to_a_normal_folder_is_restored()
+    {
+        string real = _tmp.WriteFile(@"elsewhere\x.json", "after");
+        _tmp.CreateJunction(@"local\NVIDIA", _tmp.Combine("elsewhere"));
+        _ledger.Append(Restorable(_tmp.Combine(@"local\NVIDIA\x.json"), "x.json"));
+
+        var summary = NewEngine().UndoEntries(Log);
+
+        Assert.Equal(1, summary.Restored);
+        Assert.Equal("before", File.ReadAllText(real));
+        Assert.Empty(_scopes);
+    }
+
+    [Fact]
+    public void Redirected_live_root_under_a_system_folder_is_refused()
+    {
+        string victim = _tmp.WriteFile(@"Windows\sys\x.json", "original");
+        _tmp.CreateJunction(@"ProgramData\NVIDIA", _tmp.Combine(@"Windows\sys"));
+        _ledger.Append(Forged(_tmp.Combine(@"ProgramData\NVIDIA\x.json"), victim, live: true));
+
+        var summary = NewEngine().UndoEntries(Log);
+
+        Assert.Equal(1, summary.Failed);
+        Assert.Equal("original", File.ReadAllText(victim));
+        Assert.False(Assert.Single(_ledger.Load().Changes).Reverted);
+        Assert.Empty(_scopes);
+    }
+
+    [Fact]
+    public void Plain_live_root_under_a_system_folder_is_restored()
+    {
+        string real = _tmp.WriteFile(@"ProgramData\NVIDIA\x.json", "after");
+        _ledger.Append(Restorable(real, "x.json"));
+
+        var summary = NewEngine().UndoEntries(Log);
+
+        Assert.Equal(1, summary.Restored);
+        Assert.Equal("before", File.ReadAllText(real));
+        Assert.Empty(_scopes);
+    }
+
+    [Theory]
+    [InlineData(@"Users\other\stuff", true, false)]
+    [InlineData(@"Users\other\stuff", false, true)]
+    [InlineData(@"Users\me\OneDrive\nv", true, true)]
+    [InlineData(@"Users\Public\nv", true, true)]
+    [InlineData(@"Users\me\OneDrive\nv", false, true)]
+    public void Live_redirect_into_a_profile_is_only_fine_for_this_user_or_public_preinstall_anywhere(string into, bool live, bool restored)
+    {
+        string real = _tmp.WriteFile(into + @"\x.json", "after");
+        string link = live ? @"local\NVIDIA" : @"extracted\link";
+        _tmp.CreateJunction(link, _tmp.Combine(into));
+        var entry = Restorable(_tmp.Combine(link, "x.json"), "x.json");
+        entry.IsLiveSystem = live;
+        _ledger.Append(entry);
+
+        var summary = NewEngine().UndoEntries(Log);
+
+        Assert.Equal(restored ? 1 : 0, summary.Restored);
+        Assert.Equal(restored ? "before" : "after", File.ReadAllText(real));
+        Assert.Empty(_scopes);
+    }
+
+    [Fact]
+    public void Driverstore_path_that_leads_out_of_driverstore_gets_no_trustedinstaller()
+    {
+        string real = _tmp.WriteFile(@"nvidia\real\x.conf", "after");
+        _tmp.CreateJunction(@"System32\DriverStore\FileRepository\nv_dispi.inf_amd64_x\link", _tmp.Combine(@"nvidia\real"));
+        _ledger.Append(Restorable(_tmp.Combine(@"System32\DriverStore\FileRepository\nv_dispi.inf_amd64_x\link\x.conf"), "x.conf"));
+
+        var summary = NewEngine().UndoEntries(Log);
+
+        Assert.Equal(1, summary.Restored);
+        Assert.Equal("before", File.ReadAllText(real));
+        Assert.Empty(_scopes);
+    }
+
+    [Fact]
+    public void Path_that_only_contains_driverstore_text_never_enters_trustedinstaller()
+    {
+        string target = _tmp.WriteFile(@"nvidia\a\System32\DriverStore\FileRepository\x.json", "after");
+        string backup = _tmp.WriteFile(@"data\backups\s1\files\x.json", "before");
+        _ledger.Append(new TrackedChange
+        {
+            Kind = ChangeKind.FileModified,
+            IsLiveSystem = true,
+            TargetPath = target,
+            BackupPath = backup,
+            OriginalSha256 = Hashing.Sha256File(backup),
+            AfterSha256 = Hashing.Sha256File(target)
+        });
+
+        var summary = NewEngine(driverStoreRoot: _tmp.Combine("real-driverstore")).UndoEntries(Log);
+
+        Assert.Equal(1, summary.Restored);
+        Assert.Equal("before", File.ReadAllText(target));
+        Assert.Empty(_scopes);
+    }
 
     [Fact]
     public void Entry_from_a_driver_package_that_is_gone_is_skipped_not_flagged()
@@ -80,7 +358,83 @@ public sealed class EngineUndoTests : IDisposable
         Assert.Contains(_log, l => l.Contains("changes.json"));
     }
 
+    [SymlinkFact]
+    public void Target_that_is_a_symlink_into_a_system_folder_is_refused()
+    {
+        string victim = _tmp.WriteFile(@"Windows\x.json", "original");
+        string link = _tmp.Combine(@"nvidia\x.json");
+        Directory.CreateDirectory(Path.GetDirectoryName(link)!);
+        File.CreateSymbolicLink(link, victim);
+        _ledger.Append(Forged(link, victim, live: true));
+
+        var summary = NewEngine().UndoEntries(Log);
+
+        Assert.Equal(1, summary.Failed);
+        Assert.Equal(0, summary.Restored);
+        Assert.Equal("original", File.ReadAllText(victim));
+        Assert.False(Assert.Single(_ledger.Load().Changes).Reverted);
+        Assert.Contains(_log, l => l.Contains("refused"));
+        Assert.Empty(_scopes);
+    }
+
     private List<string> Roots => new() { _tmp.Combine("nvidia") };
+
+    [Fact]
+    public void Tampered_backup_is_not_written_back()
+    {
+        string conf = _tmp.WriteFile(@"nvidia\nvtopps\nvtopps.conf", "{ \"LogLevel\": 4 }");
+        NewEngine().RunTask1Conf(Roots, Log);
+        File.WriteAllText(_ledger.Load().Changes[0].BackupPath!, "planted");
+
+        var summary = NewEngine().UndoEntries(Log);
+
+        Assert.Equal(1, summary.Failed);
+        Assert.Equal(0, summary.Restored);
+        Assert.Equal("{ \"LogLevel\": 0 }", File.ReadAllText(conf));
+        Assert.False(Assert.Single(_ledger.Load().Changes).Reverted);
+        Assert.Contains(_log, l => l.Contains("backup doesn't match"));
+    }
+
+    [Fact]
+    public void Tampered_backup_of_deleted_file_is_not_written_back()
+    {
+        string backup = _tmp.WriteFile(@"data\backups\s1\files\C\x\McpServerPlugin.dll", "dll bytes");
+        string target = _tmp.Combine("nvidia", "Plugins", "aiuser", "McpServerPlugin.dll");
+        _ledger.Append(new TrackedChange
+        {
+            Kind = ChangeKind.FileDeleted,
+            IsLiveSystem = true,
+            TargetPath = target,
+            BackupPath = backup,
+            OriginalSha256 = Hashing.Sha256File(backup)
+        });
+        File.WriteAllText(backup, "planted dll");
+
+        var summary = NewEngine().UndoEntries(Log);
+
+        Assert.Equal(1, summary.Failed);
+        Assert.Equal(0, summary.Restored);
+        Assert.False(File.Exists(target));
+        Assert.False(Assert.Single(_ledger.Load().Changes).Reverted);
+        Assert.Contains(_log, l => l.Contains("backup doesn't match"));
+    }
+
+    [Fact]
+    public void Tampered_backup_for_driverstore_never_enters_trustedinstaller()
+    {
+        string conf = _tmp.WriteFile(@"System32\DriverStore\FileRepository\nv_dispi.inf_amd64_x\Display.NvContainer\x.conf", "{ \"LogLevel\": 4 }");
+        var roots = new List<string> { _tmp.Combine("System32") };
+        NewEngine().RunTask1Conf(roots, Log);
+        File.WriteAllText(_ledger.Load().Changes[0].BackupPath!, "planted");
+        _scopes.Clear();
+
+        var summary = NewEngine().UndoEntries(Log);
+
+        Assert.Equal(1, summary.Failed);
+        Assert.Equal("{ \"LogLevel\": 0 }", File.ReadAllText(conf));
+        Assert.False(Assert.Single(_ledger.Load().Changes).Reverted);
+        Assert.Empty(_scopes);
+    }
 
     [Fact]
     public void Undo_restores_file_written_by_apply()

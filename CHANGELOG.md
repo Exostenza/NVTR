@@ -11,6 +11,12 @@ Catches up with the latest version of m_w_h's guide.
 - A reminder that driver and NVIDIA App updates put these files back, so NVTR needs to run again after updating either.
 - NVTR's logo in the sidebar, and a new app icon (an N with a down arrow).
 
+### Changed
+
+- Undo is harder to trick or break: it checks where a file really is and that its backup is intact before restoring it, and NVTR now tells you if `changes.json` is damaged instead of quietly starting over.
+- When you pick the folder with the extracted NVIDIA installer, NVTR now refuses things that clearly aren't one, like `C:\Windows`, `C:\Program Files` or a whole drive such as `D:\`. Installer folders on another drive, OneDrive or a network drive work as before.
+- NVTR won't close while it's applying or undoing changes.
+
 ### Removed
 
 - Task #8 (INF inert flags). m_w_h took `NvSupportNvtopps` / `NvSupportTelemetry` out of the guide since they don't do anything, and changing them meant re-signing `NV_DISP.CAT` for nothing. The other task numbers stay the same.

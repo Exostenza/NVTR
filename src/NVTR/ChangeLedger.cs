@@ -80,6 +80,9 @@ namespace NvidiaTelemetryReducer
 
         public string Path { get; }
 
+        // Where the last damaged ledger was parked, null if nothing was. Stays set until the app restarts.
+        public string? LastSetAside { get; private set; }
+
         public LedgerStore(string path) => Path = path;
 
         public ChangeLedger Load()
@@ -133,20 +136,27 @@ namespace NvidiaTelemetryReducer
             if (!File.Exists(Path)) return new ChangeLedger();
 
             string json = File.ReadAllText(Path, Encoding.UTF8);
-            if (string.IsNullOrWhiteSpace(json)) return new ChangeLedger();
 
-            try
+            // A blank file that exists is what a power cut leaves behind, so it counts as damaged too.
+            if (!string.IsNullOrWhiteSpace(json))
             {
-                return JsonSerializer.Deserialize<ChangeLedger>(json, JsonOpts) ?? new ChangeLedger();
+                try
+                {
+                    var ledger = JsonSerializer.Deserialize<ChangeLedger>(json, JsonOpts);
+                    if (ledger?.Changes != null && !ledger.Changes.Contains(null!)) return ledger;
+                }
+                catch (JsonException)
+                {
+                    // Falls through to the park-aside below.
+                }
             }
-            catch (JsonException)
-            {
-                // The first version just started over here, and the next save wiped the whole history.
-                // Park the broken file next to it so the old entries can still be dug out by hand.
-                string aside = $"{Path}.corrupt-{DateTime.Now:yyyyMMdd_HHmmss_fff}";
-                File.Move(Path, aside);
-                return new ChangeLedger();
-            }
+
+            // The first version just started over here, and the next save wiped the whole history.
+            // Park the broken file next to it so the old entries can still be dug out by hand.
+            string aside = $"{Path}.corrupt-{DateTime.Now.ToString("yyyyMMdd_HHmmss_fff", CultureInfo.InvariantCulture)}";
+            File.Move(Path, aside);
+            LastSetAside = aside;
+            return new ChangeLedger();
         }
 
         private void SaveUnlocked(ChangeLedger ledger)
@@ -155,8 +165,14 @@ namespace NvidiaTelemetryReducer
             if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
 
             // Write to a temp file and swap it in, so getting killed mid-write never leaves half a ledger.
+            // The flush matters: without it a power cut can leave the renamed file empty.
             string tmp = Path + ".tmp";
-            File.WriteAllText(tmp, JsonSerializer.Serialize(ledger, JsonOpts), new UTF8Encoding(false));
+            using (var stream = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None))
+            {
+                byte[] bytes = new UTF8Encoding(false).GetBytes(JsonSerializer.Serialize(ledger, JsonOpts));
+                stream.Write(bytes, 0, bytes.Length);
+                stream.Flush(flushToDisk: true);
+            }
             File.Move(tmp, Path, overwrite: true);
         }
     }
@@ -168,6 +184,8 @@ namespace NvidiaTelemetryReducer
             using var stream = File.OpenRead(path);
             return Convert.ToHexString(SHA256.HashData(stream));
         }
+
+        public static string Sha256Bytes(byte[] data) => Convert.ToHexString(SHA256.HashData(data));
     }
 
     internal static class RegistryValues

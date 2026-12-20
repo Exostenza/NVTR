@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
@@ -35,6 +36,10 @@ namespace NvidiaTelemetryReducer
         private bool _suppressSettingsSave = true;
         private bool _settingsDirty;
         private readonly bool _initialized;
+        private bool _ledgerWarningShown;
+
+        // Set by App when the startup diagnostics found changes.json damaged and parked it.
+        internal string? StartupLedgerSetAside { get; set; }
 
         [DllImport("dwmapi.dll")]
         private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
@@ -147,6 +152,30 @@ namespace NvidiaTelemetryReducer
             }
         }
 
+        protected override void OnContentRendered(EventArgs e)
+        {
+            base.OnContentRendered(e);
+            if (_ledgerWarningShown) return;
+            _ledgerWarningShown = true;
+
+            // The startup diagnostics normally park it first; the engine's own load is the fallback.
+            string? aside = StartupLedgerSetAside;
+            string? message = null;
+            if (aside != null)
+            {
+                message = TelemetryEngine.FormatLedgerSetAsideWarning(aside, DataPaths.BackupRoot);
+            }
+            else if (_engine.Ledger.LastSetAside is { } late)
+            {
+                message = TelemetryEngine.FormatLedgerSetAsideWarning(late, DataPaths.BackupRoot);
+                AppendLog("[WARN] " + message, LogSeverity.Warning);
+            }
+            if (message == null) return;
+
+            Dispatcher.BeginInvoke(() => MessageBox.Show(this, message, "Undo history set aside",
+                MessageBoxButton.OK, MessageBoxImage.Warning));
+        }
+
         protected override void OnSourceInitialized(EventArgs e)
         {
             base.OnSourceInitialized(e);
@@ -154,15 +183,28 @@ namespace NvidiaTelemetryReducer
             {
                 IntPtr hwnd = new WindowInteropHelper(this).Handle;
                 int dark = 1;
-                DwmSetWindowAttribute(hwnd, 20, ref dark, sizeof(int));
+                // Title bar colors are cosmetic: an older Windows just ignores them, so the result is dropped.
+                _ = DwmSetWindowAttribute(hwnd, 20, ref dark, sizeof(int));
                 int captionColor = 0x00141414; // BGR for #141414
-                DwmSetWindowAttribute(hwnd, 35, ref captionColor, sizeof(int));
+                _ = DwmSetWindowAttribute(hwnd, 35, ref captionColor, sizeof(int));
             }
             catch { }
         }
 
         protected override void OnClosing(CancelEventArgs e)
         {
+            // Closing now would kill the run before it starts NVIDIA's services again.
+            if (_isBusy)
+            {
+                e.Cancel = true;
+                MessageBox.Show(this,
+                    "NVTR is still working. It'll finish in a moment and start NVIDIA's services again.",
+                    "Still working",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Information);
+                return;
+            }
+
             if (_prePathSaveTimer.IsEnabled || _settingsDirty)
             {
                 _prePathSaveTimer.Stop();
@@ -552,7 +594,7 @@ namespace NvidiaTelemetryReducer
 
             Dispatcher.BeginInvoke(() =>
             {
-                string stamp = DateTime.Now.ToString("HH:mm:ss");
+                string stamp = DateTime.Now.ToString("HH:mm:ss", CultureInfo.CurrentCulture); // UI text: user's own clock format
                 string line = $"[{stamp}] {message}";
                 _logBuffer.AppendLine(line);
 
@@ -601,7 +643,7 @@ namespace NvidiaTelemetryReducer
 
             _settingsDirty = true;
             SaveSettings();
-            BasicLastActionText.Text = $"Saved and applied at {DateTime.Now:HH:mm:ss}.";
+            BasicLastActionText.Text = $"Saved and applied at {DateTime.Now.ToString("HH:mm:ss", CultureInfo.CurrentCulture)}.";
 
             if (!TelemetryEngine.IsAdmin())
             {
@@ -626,6 +668,11 @@ namespace NvidiaTelemetryReducer
             await ExecuteSelectedTasksAsync("Tasks");
         }
 
+        // Failing to drop TrustedInstaller can leave NVTR's own threads running with its rights.
+        private static string ErrorText(Exception ex) => ex is TrustedInstallerRevertException
+            ? ex.Message + "\n\nClose and reopen NVTR before doing anything else."
+            : ex.Message;
+
         private async Task ExecuteSelectedTasksAsync(string sourceLabel)
         {
             var selected = _engine.Tasks.Where(t => t.Enabled).ToList();
@@ -642,6 +689,21 @@ namespace NvidiaTelemetryReducer
                 MessageBox.Show(this, "Pick the extracted installer folder first, Pre-Install Only needs it.",
                     "No folder picked", MessageBoxButton.OK, MessageBoxImage.Warning);
                 return;
+            }
+
+            if (_scope is TargetScope.PreInstallOnly or TargetScope.Both &&
+                !string.IsNullOrWhiteSpace(prePath) && Directory.Exists(prePath))
+            {
+                // Reads the DriverStore folder list, so off the UI thread.
+                string? refusal = await Task.Run(() => _engine.WhyPreInstallRefused(prePath));
+                if (refusal != null)
+                {
+                    AppendLog($"[ERROR] Pre-install folder refused: {refusal}.", LogSeverity.Error);
+                    MessageBox.Show(this,
+                        $"That folder can't be used: {refusal}. Pick the folder you extracted the NVIDIA installer to.",
+                        "Wrong folder", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    return;
+                }
             }
 
             bool needsAdmin = selected.Any(t =>
@@ -706,7 +768,7 @@ namespace NvidiaTelemetryReducer
             {
                 AppendLog($"[ERROR] Unhandled failure: {ex.Message}", LogSeverity.Error);
                 TelemetryEngine.TryAppendCrashLog($"ExecuteSelectedTasksAsync ({sourceLabel})", ex);
-                MessageBox.Show(this, ex.Message, "Execution Error", MessageBoxButton.OK, MessageBoxImage.Error);
+                MessageBox.Show(this, ErrorText(ex), "Execution Error", MessageBoxButton.OK, MessageBoxImage.Error);
             }
             finally
             {
@@ -800,7 +862,7 @@ namespace NvidiaTelemetryReducer
             {
                 AppendLog($"[ERROR] Undo failed: {ex.Message}", LogSeverity.Error);
                 TelemetryEngine.TryAppendCrashLog("UndoAllButton_Click", ex);
-                MessageBox.Show(this, ex.Message, "Undo Error", MessageBoxButton.OK, MessageBoxImage.Error);
+                MessageBox.Show(this, ErrorText(ex), "Undo Error", MessageBoxButton.OK, MessageBoxImage.Error);
             }
             finally
             {
@@ -909,7 +971,7 @@ namespace NvidiaTelemetryReducer
             SetBusy(true, "Restarting NVIDIA services...");
             try
             {
-                await Task.Run(() => _engine.RestartNvidiaServices(AppendLog));
+                await Task.Run(() => TelemetryEngine.RestartNvidiaServices(AppendLog));
                 RestartBannerBorder.Visibility = Visibility.Collapsed;
             }
             finally
