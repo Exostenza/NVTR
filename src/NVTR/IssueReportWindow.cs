@@ -264,7 +264,7 @@ namespace NvidiaTelemetryReducer
                     {
                         Process.Start(new ProcessStartInfo
                         {
-                            FileName = "explorer.exe",
+                            FileName = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe"),
                             Arguments = $"/select,\"{dlg.FileName}\"",
                             UseShellExecute = true
                         });
