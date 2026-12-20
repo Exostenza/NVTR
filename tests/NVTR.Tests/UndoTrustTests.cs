@@ -86,6 +86,17 @@ public sealed class UndoTrustTests
     public void Preinstall_entry_with_other_file_type_is_refused() =>
         Refused(File(@"D:\Drivers\591.44\setup.exe", live: false));
 
+    // None of these start with C:\Windows, but they all end up there. NVTR only ever records X:\ paths.
+    [Theory]
+    [InlineData(@"\\.\C:\Windows\INF\x.inf", false)]
+    [InlineData(@"\\?\C:\Windows\INF\x.inf", false)]
+    [InlineData(@"\\localhost\C$\Windows\INF\x.inf", false)]
+    [InlineData(@"\\.\C:\ProgramData\NVIDIA Corporation\x.json", true)]
+    [InlineData(@"\\?\C:\ProgramData\NVIDIA Corporation\x.json", true)]
+    [InlineData(@"\\localhost\C$\ProgramData\NVIDIA Corporation\x.json", true)]
+    public void Device_unc_and_long_paths_are_refused(string target, bool live) =>
+        Refused(File(target, live: live));
+
     private const string Svc = @"SYSTEM\CurrentControlSet\Services\NVDisplay.ContainerLocalSystem";
 
     private static TrackedChange Reg(string subKey, string name, string newData, bool existed = true,

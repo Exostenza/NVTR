@@ -429,6 +429,7 @@ namespace NvidiaTelemetryReducer
 
         private readonly Func<Action<string, LogSeverity>, ITrustedInstallerScope> _enterTrustedInstaller;
         private readonly Func<UndoTargets> _undoTargets;
+        private readonly string _driverStoreRoot;
 
         public TelemetryEngine() : this(DataPaths.BackupRoot, new LedgerStore(DataPaths.LedgerPath)) { }
 
@@ -436,13 +437,15 @@ namespace NvidiaTelemetryReducer
             string backupRoot,
             LedgerStore ledger,
             Func<Action<string, LogSeverity>, ITrustedInstallerScope>? enterTrustedInstaller = null,
-            Func<UndoTargets>? undoTargets = null)
+            Func<UndoTargets>? undoTargets = null,
+            string? driverStoreRoot = null)
         {
             BackupRoot = backupRoot;
             SessionBackup = Path.Combine(BackupRoot, SessionId);
             Ledger = ledger;
             _enterTrustedInstaller = enterTrustedInstaller ?? TrustedInstallerScope.TryEnter;
             _undoTargets = undoTargets ?? DefaultUndoTargets;
+            _driverStoreRoot = Path.GetFullPath(driverStoreRoot ?? Path.Combine(Environment.SystemDirectory, "DriverStore", "FileRepository"));
         }
 
         private UndoTargets DefaultUndoTargets()
@@ -1035,11 +1038,10 @@ namespace NvidiaTelemetryReducer
             return principal.IsInRole(WindowsBuiltInRole.Administrator);
         }
 
-        private static bool IsDriverStorePath(string path)
-        {
-            string full = Path.GetFullPath(path);
-            return full.Contains(@"\System32\DriverStore\FileRepository\", StringComparison.OrdinalIgnoreCase);
-        }
+        // By prefix against the real DriverStore: a path that merely contains "\System32\DriverStore\..." (say,
+        // under a user-writable NVIDIA folder) must never get TrustedInstaller rights.
+        private bool IsDriverStorePath(string path) =>
+            UndoPlanner.IsUnder(Path.GetFullPath(path), _driverStoreRoot);
 
         private static string[] NvidiaStaticDirs()
         {
@@ -1753,6 +1755,14 @@ namespace NvidiaTelemetryReducer
             // Only checked here, right before writing: an old entry for a driver package that's gone is a normal
             // skip above, not a forged ledger.
             if (Refused(entry, targets, summary, log)) return;
+
+            if (UndoPlanner.HasReparsePointOnPath(target))
+            {
+                summary.Failed++;
+                log($"[UNDO] [ERROR] #{entry.Sequence} refused: a folder on the way to '{target}' is a junction or link, " +
+                    "so the write could land somewhere else. Left as is.", LogSeverity.Error);
+                return;
+            }
 
             if (IsDriverStorePath(target))
             {

@@ -121,10 +121,12 @@ namespace NvidiaTelemetryReducer
             }
         }
 
-        // NVTR always records Path.GetFullPath output, so anything relative, with .. or \\?\ didn't come from us.
+        // NVTR always records Path.GetFullPath output of a normal X:\ path, so anything relative, with .., or in
+        // \\.\, \\?\ or UNC form (\\localhost\C$\Windows dodges every prefix check) didn't come from us.
         private static bool IsPlainFullPath(string? path)
         {
-            if (string.IsNullOrWhiteSpace(path) || !Path.IsPathFullyQualified(path) || path.StartsWith(@"\\?\")) return false;
+            if (string.IsNullOrWhiteSpace(path) || path.Length < 3 ||
+                !char.IsAsciiLetter(path[0]) || path[1] != ':' || path[2] != '\\') return false;
             try
             {
                 return string.Equals(Path.GetFullPath(path), path, StringComparison.OrdinalIgnoreCase);
@@ -135,8 +137,28 @@ namespace NvidiaTelemetryReducer
             }
         }
 
-        private static bool IsUnder(string path, string root) =>
+        internal static bool IsUnder(string path, string root) =>
             path.StartsWith(root.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase);
+
+        // A junction anywhere above the target sends the write somewhere the path doesn't say, and the
+        // LocalAppData NVIDIA folders (or an extracted driver folder) are the user's to plant one in.
+        // Folders that don't exist yet are fine: undo may have to recreate them.
+        internal static bool HasReparsePointOnPath(string fullPath)
+        {
+            for (var dir = Directory.GetParent(fullPath); dir != null; dir = dir.Parent)
+            {
+                try
+                {
+                    if (Directory.Exists(dir.FullName) && DataPaths.IsReparsePoint(dir.FullName)) return true;
+                }
+                catch
+                {
+                    // Can't tell, so don't write through it.
+                    return true;
+                }
+            }
+            return false;
+        }
 
         private static bool SameHash(string a, string? b) =>
             b != null && string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
