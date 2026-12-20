@@ -1,6 +1,6 @@
 # Changelog
 
-## [0.0.5] - Unreleased
+## [0.0.5] - 2026-12-19
 
 A cleanup release: no new tasks. It brings back the safety features from the first version and fixes what was broken.
 
@@ -21,6 +21,7 @@ A cleanup release: no new tasks. It brings back the safety features from the fir
 - **Backups moved out of `%TEMP%`**, where Windows cleanup could delete them, to `%LocalAppData%\NvidiaTelemetryReducer\backups`. Backups from 0.0.3 and 0.0.4 are copied there on first launch, and the old folder is left as it was. Undo can't cover those older runs because they weren't recorded, but the original files are in that folder.
 - The project moved to https://github.com/NVTR-Dev/NVTR. Developed by Exostenza and Brian (indep-arg); technical information by m_w_h.
 - The link to m_w_h's original post now uses www.reddit.com, since old.reddit.com asks you to log in.
+- Shorter, clearer wording across the app.
 
 ### Security
 
