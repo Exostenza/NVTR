@@ -29,6 +29,10 @@ namespace NvidiaTelemetryReducer
         [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
         private static extern uint GetFinalPathNameByHandleW(SafeFileHandle file, char[] path, uint pathLength, uint flags);
 
+        private const uint FileFlagOpenReparsePoint = 0x00200000;
+        private const int ErrorFileNotFound = 2;
+        private const int ErrorPathNotFound = 3;
+
         // The nearest part of the path that exists gets resolved, the rest (folders undo may have to create)
         // goes back on as written. Null if it can't be resolved: callers refuse then.
         internal static string? FinalPath(string path)
@@ -37,18 +41,38 @@ namespace NvidiaTelemetryReducer
             {
                 string current = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
                 var tail = new Stack<string>();
-                // Exists doesn't follow links, so a dangling one counts as existing and then fails to open below.
-                while (!File.Exists(current) && !Directory.Exists(current))
+                while (true)
                 {
+                    int error;
+                    using (var handle = Open(current, FileFlagBackupSemantics))
+                    {
+                        if (!handle.IsInvalid)
+                        {
+                            string? resolved = Resolve(handle);
+                            if (resolved == null) return null;
+                            return tail.Count == 0 ? resolved : Path.Join(resolved, string.Join('\\', tail));
+                        }
+                        error = Marshal.GetLastPInvokeError();
+                    }
+
+                    // Only "not there" means walk up. Anything else (access denied, bad name, offline share) means
+                    // we don't know where it leads.
+                    if (error is not (ErrorFileNotFound or ErrorPathNotFound)) return null;
+
+                    // Not found through the link, but the link itself is there: a dangling link, and a write
+                    // through it would create its target, wherever that is.
+                    using (var link = Open(current, FileFlagBackupSemantics | FileFlagOpenReparsePoint))
+                    {
+                        if (!link.IsInvalid) return null;
+                        error = Marshal.GetLastPInvokeError();
+                    }
+                    if (error is not (ErrorFileNotFound or ErrorPathNotFound)) return null;
+
                     string? parent = Path.GetDirectoryName(current);
                     if (parent == null) return null;
                     tail.Push(Path.GetFileName(current));
                     current = parent;
                 }
-
-                string? resolved = Resolve(current);
-                if (resolved == null) return null;
-                return tail.Count == 0 ? resolved : Path.Join(resolved, string.Join('\\', tail));
             }
             catch
             {
@@ -56,11 +80,11 @@ namespace NvidiaTelemetryReducer
             }
         }
 
-        private static string? Resolve(string existing)
-        {
-            using var handle = CreateFileW(existing, 0, FileShareAll, IntPtr.Zero, OpenExisting, FileFlagBackupSemantics, IntPtr.Zero);
-            if (handle.IsInvalid) return null;
+        private static SafeFileHandle Open(string path, uint flags) =>
+            CreateFileW(path, 0, FileShareAll, IntPtr.Zero, OpenExisting, flags, IntPtr.Zero);
 
+        private static string? Resolve(SafeFileHandle handle)
+        {
             var buffer = new char[512];
             uint length = GetFinalPathNameByHandleW(handle, buffer, (uint)buffer.Length, VolumeNameDos);
             if (length >= buffer.Length)

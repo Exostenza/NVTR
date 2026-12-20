@@ -115,6 +115,41 @@ public sealed class UndoTrustTests
     public void Live_entry_on_a_network_share_is_refused() =>
         Refused(File(@"\\nas\share\NVIDIA Corporation\x.json"));
 
+    // Other spellings of loopback; Windows reads all of these as 127.0.0.1.
+    [Theory]
+    [InlineData(@"\\127.1\drivers\x.inf")]
+    [InlineData(@"\\0x7f000001\drivers\x.inf")]
+    [InlineData(@"\\2130706433\drivers\x.inf")]
+    public void Numeric_loopback_share_is_refused(string target) =>
+        Refused(File(target, live: false));
+
+    [Fact]
+    public void Share_on_this_hosts_dns_name_is_refused() =>
+        Refused(File($@"\\{System.Net.Dns.GetHostName()}\drivers\x.inf", live: false));
+
+    [Fact]
+    public void This_machines_own_addresses_and_names_count_as_this_machine()
+    {
+        var names = new[] { "box" };
+        var addresses = new[] { System.Net.IPAddress.Parse("10.0.0.5") };
+
+        Assert.True(UndoPlanner.IsThisMachine("10.0.0.5", names, addresses));
+        Assert.True(UndoPlanner.IsThisMachine("BOX", names, addresses));
+        Assert.True(UndoPlanner.IsThisMachine("box.corp.local", names, addresses));
+        Assert.True(UndoPlanner.IsThisMachine("127.0.0.2", names, addresses));
+        Assert.False(UndoPlanner.IsThisMachine("10.0.0.6", names, addresses));
+        Assert.False(UndoPlanner.IsThisMachine("nas", names, addresses));
+    }
+
+    // TrustedInstaller only when the path reads as DriverStore and really lands there too.
+    [Theory]
+    [InlineData(@"C:\DS\pkg\x.conf", @"C:\DS\pkg\x.conf", true)]
+    [InlineData(@"C:\DS\pkg\x.conf", @"C:\Elsewhere\x.conf", false)]
+    [InlineData(@"C:\Elsewhere\x.conf", @"C:\DS\pkg\x.conf", false)]
+    [InlineData(@"C:\DS\pkg\x.conf", null, false)]
+    public void Driverstore_needs_both_the_written_and_the_final_path(string written, string? final, bool expected) =>
+        Assert.Equal(expected, UndoPlanner.IsReallyUnder(written, @"C:\DS", p => p == written ? final : p));
+
     private const string Svc = @"SYSTEM\CurrentControlSet\Services\NVDisplay.ContainerLocalSystem";
 
     private static TrackedChange Reg(string subKey, string name, string newData, bool existed = true,

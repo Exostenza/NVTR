@@ -1087,16 +1087,11 @@ namespace NvidiaTelemetryReducer
             return principal.IsInRole(WindowsBuiltInRole.Administrator);
         }
 
-        // By prefix against the real DriverStore, on where the path really lands: a path that merely contains
-        // "\System32\DriverStore\..." (say, under a user-writable NVIDIA folder), or one whose junction leads out of
-        // DriverStore, must never get TrustedInstaller rights.
-        private bool IsDriverStorePath(string path)
-        {
-            string? final = PathResolver.FinalPath(path);
-            if (final == null) return false;
-            string root = PathResolver.FinalPath(_driverStoreRoot) ?? _driverStoreRoot;
-            return UndoPlanner.IsUnder(final, root);
-        }
+        // By prefix against the real DriverStore, both as written and where the path really lands: a path that
+        // merely contains "\System32\DriverStore\..." (say, under a user-writable NVIDIA folder), or one whose
+        // junction leads into or out of DriverStore, must never get TrustedInstaller rights.
+        private bool IsDriverStorePath(string path) =>
+            UndoPlanner.IsReallyUnder(path, _driverStoreRoot, PathResolver.FinalPath);
 
         private static string[] NvidiaStaticDirs()
         {

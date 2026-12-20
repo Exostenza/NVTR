@@ -54,8 +54,9 @@ public sealed class EngineUndoTests : IDisposable
         return scope;
     }, () => new UndoTargets(
         _tmp.Combine("data", "backups"),
-        new[] { _tmp.Combine("nvidia"), _tmp.Combine(@"System32\DriverStore\FileRepository\nv_dispi.inf_amd64_x") },
-        new[] { _tmp.Combine("Windows") }),
+        // local\NVIDIA stands in for %LocalAppData%\NVIDIA: a live root the user owns and can swap for a junction.
+        new[] { _tmp.Combine("nvidia"), _tmp.Combine(@"System32\DriverStore\FileRepository\nv_dispi.inf_amd64_x"), _tmp.Combine(@"local\NVIDIA") },
+        new[] { _tmp.Combine("Windows"), _tmp.Combine("System32") }),
         driverStoreRoot ?? _tmp.Combine(@"System32\DriverStore\FileRepository"));
 
     // A forged entry that undo would happily restore if nothing looked at the folders on the way.
@@ -161,9 +162,9 @@ public sealed class EngineUndoTests : IDisposable
         };
     }
 
-    // TrustedInstaller goes by where the write really lands, not by how the path reads.
+    // A junction inside a folder the user owns can't borrow a DriverStore package's trust.
     [Fact]
-    public void Live_entry_through_a_junction_into_driverstore_gets_trustedinstaller()
+    public void Junction_in_an_nvidia_folder_into_driverstore_is_refused()
     {
         string real = _tmp.WriteFile(@"System32\DriverStore\FileRepository\nv_dispi.inf_amd64_x\x.conf", "after");
         _tmp.CreateJunction(@"nvidia\link", _tmp.Combine(@"System32\DriverStore\FileRepository\nv_dispi.inf_amd64_x"));
@@ -171,9 +172,54 @@ public sealed class EngineUndoTests : IDisposable
 
         var summary = NewEngine().UndoEntries(Log);
 
+        Assert.Equal(1, summary.Failed);
+        Assert.Equal("after", File.ReadAllText(real));
+        Assert.Empty(_scopes);
+    }
+
+    [Fact]
+    public void Junctioned_live_root_into_a_system_folder_is_refused()
+    {
+        string victim = _tmp.WriteFile(@"Windows\sys\x.json", "original");
+        _tmp.CreateJunction(@"local\NVIDIA", _tmp.Combine(@"Windows\sys"));
+        _ledger.Append(Forged(_tmp.Combine(@"local\NVIDIA\x.json"), victim, live: true));
+
+        var summary = NewEngine().UndoEntries(Log);
+
+        Assert.Equal(1, summary.Failed);
+        Assert.Equal("original", File.ReadAllText(victim));
+        Assert.False(Assert.Single(_ledger.Load().Changes).Reverted);
+        Assert.Empty(_scopes);
+    }
+
+    [Fact]
+    public void Junctioned_live_root_into_another_driverstore_package_is_refused()
+    {
+        string victim = _tmp.WriteFile(@"System32\DriverStore\FileRepository\other.inf_amd64_y\x.conf", "original");
+        _tmp.CreateJunction(@"local\NVIDIA", _tmp.Combine(@"System32\DriverStore\FileRepository\other.inf_amd64_y"));
+        _ledger.Append(Forged(_tmp.Combine(@"local\NVIDIA\x.conf"), victim, live: true));
+
+        var summary = NewEngine().UndoEntries(Log);
+
+        Assert.Equal(1, summary.Failed);
+        Assert.Equal("original", File.ReadAllText(victim));
+        Assert.False(Assert.Single(_ledger.Load().Changes).Reverted);
+        Assert.Empty(_scopes);
+    }
+
+    // Moving %LocalAppData%\NVIDIA to another drive or OneDrive is the user's call.
+    [Fact]
+    public void Junctioned_live_root_to_a_normal_folder_is_restored()
+    {
+        string real = _tmp.WriteFile(@"elsewhere\x.json", "after");
+        _tmp.CreateJunction(@"local\NVIDIA", _tmp.Combine("elsewhere"));
+        _ledger.Append(Restorable(_tmp.Combine(@"local\NVIDIA\x.json"), "x.json"));
+
+        var summary = NewEngine().UndoEntries(Log);
+
         Assert.Equal(1, summary.Restored);
         Assert.Equal("before", File.ReadAllText(real));
-        Assert.True(Assert.Single(_scopes).Disposed);
+        Assert.Empty(_scopes);
     }
 
     [Fact]

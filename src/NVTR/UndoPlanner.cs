@@ -4,6 +4,9 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Net;
+using System.Net.NetworkInformation;
+using System.Net.Sockets;
 using System.Text.RegularExpressions;
 
 namespace NvidiaTelemetryReducer
@@ -108,7 +111,7 @@ namespace NvidiaTelemetryReducer
 
         // Same rules as WhyRefused, on where the target really lands. changes.json and the folders on the way
         // are the user's to edit, so a junction or symlink can send a path that reads fine anywhere.
-        public static string? WhyFinalTargetRefused(TrackedChange c, UndoTargets t, Func<string, string?> finalPath)
+            public static string? WhyFinalTargetRefused(TrackedChange c, UndoTargets t, Func<string, string?> finalPath)
         {
             string target = c.TargetPath ?? "";
             string? final = finalPath(target);
@@ -124,8 +127,18 @@ namespace NvidiaTelemetryReducer
             if (c.IsLiveSystem)
             {
                 // Only where the roots really are counts here: a path through a junction never contains the junction.
-                var live = t.LiveRoots.Select(r => finalPath(r) ?? r);
-                return live.Any(r => IsUnder(final, r)) ? null : "target really lands outside the NVIDIA folders";
+                var live = t.LiveRoots.Select(r => (Root: r, Final: finalPath(r) ?? r)).ToList();
+                if (!live.Any(r => IsUnder(final, r.Final))) return "target really lands outside the NVIDIA folders";
+
+                // Some live roots are the user's (%LocalAppData%\NVIDIA): swapped for a junction they'd lead anywhere,
+                // including another live root. Landing in a system folder is only fine through a live root that is
+                // itself in a system folder as written (Program Files, ProgramData, the DriverStore packages), which
+                // only an admin can replace, and only if the target really stays inside that same root.
+                var protectedRaw = t.ProtectedRoots.Where(r => !string.IsNullOrWhiteSpace(r)).ToList();
+                if (!WithFinalPaths(protectedRaw, finalPath).Any(r => IsUnder(final, r))) return null;
+                bool viaSystemRoot = live.Any(r =>
+                    IsUnder(target, r.Root) && IsUnder(final, r.Final) && protectedRaw.Any(p => IsSameOrUnder(r.Root, p)));
+                return viaSystemRoot ? null : "target really lands in a system folder through a folder the user can redirect";
             }
 
             string dataRoot = Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(t.BackupRoot)) ?? t.BackupRoot;
@@ -250,7 +263,9 @@ namespace NvidiaTelemetryReducer
             return !IsThisMachine(server);
         }
 
-        private static bool IsThisMachine(string server)
+        private static bool IsThisMachine(string server) => IsThisMachine(server, OwnNames(), OwnAddresses());
+
+        internal static bool IsThisMachine(string server, IReadOnlyCollection<string> names, IReadOnlyCollection<IPAddress> addresses)
         {
             string s = server.Trim('[', ']').TrimEnd('.');
             if (s.Length == 0) return true;
@@ -262,9 +277,53 @@ namespace NvidiaTelemetryReducer
             {
                 return true;
             }
-            string me = Environment.MachineName;
-            return s.Equals(me, StringComparison.OrdinalIgnoreCase) ||
-                   s.StartsWith(me + ".", StringComparison.OrdinalIgnoreCase);
+
+            // Also catches 127.1, 0x7f000001 and 2130706433, which Windows reads as 127.0.0.1.
+            if (IPAddress.TryParse(s, out var ip))
+            {
+                return IPAddress.IsLoopback(ip) || ip.Equals(IPAddress.Any) || ip.Equals(IPAddress.IPv6Any) ||
+                       addresses.Contains(ip);
+            }
+
+            return names.Any(me => s.Equals(me, StringComparison.OrdinalIgnoreCase) ||
+                                   s.StartsWith(me + ".", StringComparison.OrdinalIgnoreCase));
+        }
+
+        private static string[] OwnNames()
+        {
+            var names = new List<string> { Environment.MachineName };
+            try
+            {
+                names.Add(Dns.GetHostName());
+            }
+            catch (SocketException)
+            {
+            }
+            return names.Where(n => !string.IsNullOrWhiteSpace(n)).ToArray();
+        }
+
+        // Local interface addresses only, no DNS lookups.
+        private static IPAddress[] OwnAddresses()
+        {
+            try
+            {
+                return NetworkInterface.GetAllNetworkInterfaces()
+                    .SelectMany(n => n.GetIPProperties().UnicastAddresses)
+                    .Select(a => a.Address)
+                    .ToArray();
+            }
+            catch (NetworkInformationException)
+            {
+                return Array.Empty<IPAddress>();
+            }
+        }
+
+        // The path as written and where it really lands both have to be under the root (as written / really).
+        internal static bool IsReallyUnder(string path, string root, Func<string, string?> finalPath)
+        {
+            string? final = finalPath(path);
+            if (final == null || !IsUnder(Path.GetFullPath(path), root)) return false;
+            return IsUnder(final, finalPath(root) ?? root);
         }
 
         internal static bool IsUnder(string path, string root) =>
