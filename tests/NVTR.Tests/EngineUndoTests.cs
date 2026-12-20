@@ -28,7 +28,57 @@ public sealed class EngineUndoTests : IDisposable
         var scope = new FakeScope(_tiAvailable);
         _scopes.Add(scope);
         return scope;
-    });
+    }, () => new UndoTargets(
+        _tmp.Combine("data", "backups"),
+        new[] { _tmp.Combine("nvidia"), _tmp.Combine(@"System32\DriverStore\FileRepository\nv_dispi.inf_amd64_x") },
+        new[] { _tmp.Combine("Windows") }));
+
+    [Fact]
+    public void Entry_from_a_driver_package_that_is_gone_is_skipped_not_flagged()
+    {
+        // Applied on an older driver, then updated: the old DriverStore package isn't a trusted root anymore,
+        // but that's normal, not a forged ledger.
+        string backup = _tmp.WriteFile(@"data\backups\s1\files\x.conf", "{ \"LogLevel\": 4 }");
+        _ledger.Append(new TrackedChange
+        {
+            Kind = ChangeKind.FileModified,
+            IsLiveSystem = true,
+            TargetPath = _tmp.Combine(@"System32\DriverStore\FileRepository\nv_dispi.inf_amd64_old\x.conf"),
+            BackupPath = backup,
+            OriginalSha256 = Hashing.Sha256File(backup),
+            AfterSha256 = "B"
+        });
+
+        var summary = NewEngine().UndoEntries(Log);
+
+        Assert.Equal(1, summary.SkippedExternal);
+        Assert.Equal(0, summary.Failed);
+        Assert.DoesNotContain(_log, l => l.Contains("changes.json"));
+    }
+
+    [Fact]
+    public void Forged_ledger_entry_is_refused_and_target_left_alone()
+    {
+        // What a non-admin process could append to changes.json: "restore" its own file over something outside NVIDIA's folders.
+        string victim = _tmp.WriteFile(@"Windows\System32\something.json", "original");
+        string payload = _tmp.WriteFile(@"data\backups\s1\files\payload.json", "planted");
+        _ledger.Append(new TrackedChange
+        {
+            Kind = ChangeKind.FileModified,
+            IsLiveSystem = true,
+            TargetPath = victim,
+            BackupPath = payload,
+            OriginalSha256 = Hashing.Sha256File(payload),
+            AfterSha256 = Hashing.Sha256File(victim)
+        });
+
+        var summary = NewEngine().UndoEntries(Log);
+
+        Assert.Equal(1, summary.Failed);
+        Assert.Equal("original", File.ReadAllText(victim));
+        Assert.False(Assert.Single(_ledger.Load().Changes).Reverted);
+        Assert.Contains(_log, l => l.Contains("changes.json"));
+    }
 
     private List<string> Roots => new() { _tmp.Combine("nvidia") };
 
@@ -86,6 +136,7 @@ public sealed class EngineUndoTests : IDisposable
         _ledger.Append(new TrackedChange
         {
             Kind = ChangeKind.FileDeleted,
+            IsLiveSystem = true,
             TargetPath = target,
             BackupPath = backup,
             OriginalSha256 = Hashing.Sha256File(backup)
