@@ -484,7 +484,6 @@ namespace NvidiaTelemetryReducer
             ["5"]  = false,
             ["6"]  = true,  // Default: ON with DisableLoadOnly
             ["7"]  = false,
-            ["8"]  = false,
             ["9"]  = true,
             ["10"] = true
         };
@@ -498,7 +497,6 @@ namespace NvidiaTelemetryReducer
             new() { Id = "5",  ScopeTag = "[POST-ONLY]", Name = "NVIDIA App MCP Server: Remove McpServerPlugin.dll & NvAppMcpServer.exe",    Enabled = false, RequiresAdmin = true,  IsPostInstallOnly = true },
             new() { Id = "6",  ScopeTag = "[POST-ONLY]", Name = "Driver Telemetry Plugins: DisableLoad reg / delete optional DLLs",          Enabled = true,  RequiresAdmin = true,  IsPostInstallOnly = true },
             new() { Id = "7",  ScopeTag = "[PRE-ONLY]",  Name = "INF files: Patch LogLevel, missing Watchdog LogLevel & -r -l # -p",         Enabled = false, RequiresAdmin = false, IsPreInstallOnly = true  },
-            new() { Id = "8",  ScopeTag = "[PRE-ONLY]",  Name = "INF inert flags: Set NvSupportNvtopps = 0 & NvSupportTelemetry = 0",        Enabled = false, RequiresAdmin = false, IsPreInstallOnly = true  },
             new() { Id = "9",  ScopeTag = "[POST-ONLY]", Name = "Post-install Registry: NvcDispCorePlugin & Watchdog LogLevel=0",            Enabled = true,  RequiresAdmin = true,  IsPostInstallOnly = true },
             new() { Id = "10", ScopeTag = "[PRE/POST]",  Name = "NvTelemetry.json: Replace prod.otel.kaizen.nvidia.com -> 0.0.0.0",          Enabled = true,  RequiresAdmin = true  }
         };
@@ -1340,7 +1338,6 @@ namespace NvidiaTelemetryReducer
                         case "5":  if (RunTask5McpServer(log)) summary.TasksExecuted++; else summary.TasksSkipped++; break;
                         case "6":  if (RunTask6DriverTelemetryPlugins(log)) summary.TasksExecuted++; else summary.TasksSkipped++; break;
                         case "7":  if (RunTask7InfPatch(log)) summary.TasksExecuted++; else summary.TasksSkipped++; break;
-                        case "8":  if (RunTask8InfInertFlags(log)) summary.TasksExecuted++; else summary.TasksSkipped++; break;
                         case "9":  if (RunTask9PostInstallRegistry(log)) summary.TasksExecuted++; else summary.TasksSkipped++; break;
                         case "10": RunTask10TelemetryEndpoint(roots, log); summary.TasksExecuted++; break;
                     }
@@ -2241,40 +2238,6 @@ namespace NvidiaTelemetryReducer
             }
 
             log($"Summary: {changed} .INF file(s) updated. NOTE: NV_DISP.CAT must be re-signed for signed driver loading.", LogSeverity.Warning);
-            return true;
-        }
-
-        private bool RunTask8InfInertFlags(Action<string, LogSeverity> log)
-        {
-            if (_activeScope == TargetScope.AfterInstallOnly || string.IsNullOrWhiteSpace(_activePreInstallPath))
-            {
-                log("[SKIP] Task 8 applies pre-install only. Set a Pre-Install folder first.", LogSeverity.Warning);
-                return false;
-            }
-
-            var driverDirs = GetPreInstallDisplayDriverDirs(_activePreInstallPath);
-            if (driverDirs.Count == 0)
-            {
-                log($"[WARN] No Display.Driver folder found under '{_activePreInstallPath}'.", LogSeverity.Warning);
-                return false;
-            }
-
-            int changed = 0;
-            foreach (string inf in EnumerateFilesSafe(driverDirs, "*.inf"))
-            {
-                if (UpdateTextFileIfChanged(inf, txt =>
-                {
-                    string outTxt = Regex.Replace(txt, @"^(\s*NvSupportNvtopps\s*=\s*)1\b", "${1}0", RegexOptions.Multiline | RegexOptions.IgnoreCase);
-                    outTxt = Regex.Replace(outTxt, @"^(\s*NvSupportTelemetry\s*=\s*)1\b", "${1}0", RegexOptions.Multiline | RegexOptions.IgnoreCase);
-                    return outTxt;
-                }, log))
-                {
-                    changed++;
-                    log($"[INF-FLAG] Updated: {inf}", LogSeverity.Success);
-                }
-            }
-
-            log($"Summary: {changed} .INF file(s) updated.", LogSeverity.Info);
             return true;
         }
 

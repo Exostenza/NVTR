@@ -54,7 +54,6 @@ namespace NvidiaTelemetryReducer
                 ["5"]  = Task5Toggle,
                 ["6"]  = Task6Toggle,
                 ["7"]  = Task7Toggle,
-                ["8"]  = Task8Toggle,
                 ["9"]  = Task9Toggle,
                 ["10"] = Task10Toggle
             };
@@ -68,7 +67,6 @@ namespace NvidiaTelemetryReducer
                 ["5"]  = Task5Card,
                 ["6"]  = Task6Card,
                 ["7"]  = Task7Card,
-                ["8"]  = Task8Card,
                 ["9"]  = Task9Card,
                 ["10"] = Task10Card
             };

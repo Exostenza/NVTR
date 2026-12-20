@@ -19,7 +19,7 @@
   folder (e.g., extracted with 7-Zip) before installation.
 - **Both:** Runs against the extracted folder and the live system together.
 
-## 3. Task reference (defaults: 7 of 10 on)
+## 3. Task reference (defaults: 7 of 9 on)
 
 ### Logging Configuration (PRE/POST)
 
@@ -56,9 +56,6 @@
   Sets LogLevel DWORD to `0x00000000`, inserts missing LogLevel lines after
   LogFile entries, and patches `-r -l # -p` to `0`. Requires re-signing
   `NV_DISP.CAT` before installing.
-- **#8 INF Inert Flags** (Default: OFF)
-  Sets `NvSupportNvtopps=0` and `NvSupportTelemetry=0` (noted as appearing
-  inert). Requires re-signing `NV_DISP.CAT`.
 
 ### Network Telemetry Endpoint (PRE/POST, Admin)
 
