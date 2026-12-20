@@ -1874,20 +1874,49 @@ namespace NvidiaTelemetryReducer
                 : $"[UNDO] #{entry.Sequence} removed {where} (NVTR added it).", LogSeverity.Success);
         }
 
+        internal const string ContainerServiceKey = @"SYSTEM\CurrentControlSet\Services\NVDisplay.ContainerLocalSystem";
+        internal const string SessionConfigKey = ContainerServiceKey + @"\Parameters\Session";
+
+        // Where the container reads plugin DisableLoad from. The first two are the guide's. The session container
+        // (started by the watchdog with -cfg ...\Parameters\Session) only reads the third one, and on newer drivers
+        // that's where _NvGSTPlugin loads from (issue #21).
+        internal static readonly string[] PluginRegistryRoots =
+        {
+            ContainerServiceKey,
+            ContainerServiceKey + @"\Parameters\LocalSystem",
+            SessionConfigKey
+        };
+
+        // A plugin key NVTR created, plus Parameters\Session if that's its parent, since NVTR creates that one too
+        // when it's missing. Nothing else above it ever gets touched.
+        internal static IEnumerable<string> EmptyKeysToRemove(string subKeyPath)
+        {
+            yield return subKeyPath;
+            int cut = subKeyPath.LastIndexOf('\\');
+            if (cut > 0 && string.Equals(subKeyPath[..cut], SessionConfigKey, StringComparison.OrdinalIgnoreCase))
+            {
+                yield return SessionConfigKey;
+            }
+        }
+
         private static void TryDeleteEmptySubKey(string subKeyPath, Action<string, LogSeverity> log)
         {
-            try
+            foreach (string key in EmptyKeysToRemove(subKeyPath))
             {
-                using (var check = Registry.LocalMachine.OpenSubKey(subKeyPath))
+                try
                 {
-                    if (check == null || check.ValueCount > 0 || check.SubKeyCount > 0) return;
+                    using (var check = Registry.LocalMachine.OpenSubKey(key))
+                    {
+                        if (check == null || check.ValueCount > 0 || check.SubKeyCount > 0) return;
+                    }
+                    Registry.LocalMachine.DeleteSubKey(key, throwOnMissingSubKey: false);
+                    log($"[UNDO] Removed empty key NVTR created: HKLM\\{key}", LogSeverity.Info);
                 }
-                Registry.LocalMachine.DeleteSubKey(subKeyPath, throwOnMissingSubKey: false);
-                log($"[UNDO] Removed empty key NVTR created: HKLM\\{subKeyPath}", LogSeverity.Info);
-            }
-            catch (Exception ex)
-            {
-                log($"[UNDO] [WARN] Couldn't remove empty key HKLM\\{subKeyPath}: {ex.Message}", LogSeverity.Warning);
+                catch (Exception ex)
+                {
+                    log($"[UNDO] [WARN] Couldn't remove empty key HKLM\\{key}: {ex.Message}", LogSeverity.Warning);
+                    return;
+                }
             }
         }
 
@@ -2098,26 +2127,22 @@ namespace NvidiaTelemetryReducer
             }
 
             string[] baseNames = { "_NvGSTPlugin", "_NvTopps", "_DisplayDriverRAS" };
-            const string serviceBase = @"SYSTEM\CurrentControlSet\Services\NVDisplay.ContainerLocalSystem";
-            string[] regRoots =
-            {
-                serviceBase,
-                $@"{serviceBase}\Parameters\LocalSystem"
-            };
 
             if (_activePluginMode is PluginCleanupMode.DisableLoadOnly or PluginCleanupMode.Both)
             {
-                using var serviceKey = Registry.LocalMachine.OpenSubKey(serviceBase);
+                using var serviceKey = Registry.LocalMachine.OpenSubKey(ContainerServiceKey);
                 if (serviceKey == null)
                 {
-                    log($"[WARN] Service key HKLM\\{serviceBase} not found.", LogSeverity.Warning);
+                    log($"[WARN] Service key HKLM\\{ContainerServiceKey} not found.", LogSeverity.Warning);
                 }
                 else
                 {
-                    foreach (string regRoot in regRoots)
+                    foreach (string regRoot in PluginRegistryRoots)
                     {
+                        // Session isn't there on a stock install, so it gets created; the other two always exist
+                        // when the driver is installed, and if they don't something's off, so skip them.
                         using var parentKey = Registry.LocalMachine.OpenSubKey(regRoot);
-                        if (parentKey == null) continue;
+                        if (parentKey == null && regRoot != SessionConfigKey) continue;
 
                         foreach (string name in baseNames)
                         {
