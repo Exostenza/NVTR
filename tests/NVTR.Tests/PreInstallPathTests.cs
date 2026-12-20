@@ -44,6 +44,16 @@ public sealed class PreInstallPathTests : IDisposable
     public void Preinstall_folder_check_accepts(string path) =>
         Assert.Null(UndoPlanner.WhyPreInstallRootRefused(path, Targets, DataRoot));
 
+    // The parent of this data folder isn't a system or installed root, so only the "contains the data folder" rule can refuse it.
+    [Fact]
+    public void A_folder_that_contains_the_data_folder_is_refused()
+    {
+        string why = UndoPlanner.WhyPreInstallRootRefused(@"D:\x", Targets, @"D:\x\data")!;
+
+        Assert.NotNull(why);
+        Assert.Contains("contains", why);
+    }
+
     [Fact]
     public void Trailing_separators_dots_and_case_dont_dodge_the_check()
     {
