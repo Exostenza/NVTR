@@ -63,6 +63,7 @@ namespace NvidiaTelemetryReducer
     {
         public bool LiveSystemModified { get; set; }
         public bool ServicesRestarted { get; set; }
+        public RunCounts Counts { get; set; } = new();
         public int TasksExecuted { get; set; }
         public int TasksSkipped { get; set; }
     }

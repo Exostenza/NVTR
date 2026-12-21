@@ -123,7 +123,7 @@ namespace NvidiaTelemetryReducer
             _activePluginMode = options.PluginMode;
             _activeStopNvTopps = options.StopNvTopps;
 
-            var summary = new RunSummary();
+            var summary = new RunSummary { Counts = Writer.Counts };
 
             // Before anything else, so a refused folder never gets as far as stopping a service.
             _preInstallRefusal = null;
@@ -134,6 +134,7 @@ namespace NvidiaTelemetryReducer
                 if (_preInstallRefusal != null)
                 {
                     log($"[ERROR] Not running: the pre-install folder '{_activePreInstallPath}' was refused, {_preInstallRefusal}.", LogSeverity.Error);
+                    summary.Counts.Failed++;
                     return summary;
                 }
             }
@@ -161,17 +162,26 @@ namespace NvidiaTelemetryReducer
                 {
                     log($"--- Running #{t.Id}: {t.Name} ---", LogSeverity.Header);
                     Writer.ActiveTaskId = t.Id;
-                    switch (t.Id)
+                    try
                     {
-                        case "1":  RunTask1Conf(roots, log); summary.TasksExecuted++; break;
-                        case "2":  RunTask2Json(roots, log); summary.TasksExecuted++; break;
-                        case "3":  RunTask3Nvi(roots, log); summary.TasksExecuted++; break;
-                        case "4":  RunTask4ArgumentsTxt(roots, log); summary.TasksExecuted++; break;
-                        case "5":  if (RunTask5McpServer(log)) summary.TasksExecuted++; else summary.TasksSkipped++; break;
-                        case "6":  if (RunTask6DriverTelemetryPlugins(log)) summary.TasksExecuted++; else summary.TasksSkipped++; break;
-                        case "7":  if (RunTask7InfPatch(log)) summary.TasksExecuted++; else summary.TasksSkipped++; break;
-                        case "9":  if (RunTask9PostInstallRegistry(log)) summary.TasksExecuted++; else summary.TasksSkipped++; break;
-                        case "10": RunTask10TelemetryEndpoint(roots, log); summary.TasksExecuted++; break;
+                        switch (t.Id)
+                        {
+                            case "1":  RunTask1Conf(roots, log); summary.TasksExecuted++; break;
+                            case "2":  RunTask2Json(roots, log); summary.TasksExecuted++; break;
+                            case "3":  RunTask3Nvi(roots, log); summary.TasksExecuted++; break;
+                            case "4":  RunTask4ArgumentsTxt(roots, log); summary.TasksExecuted++; break;
+                            case "5":  if (RunTask5McpServer(log)) summary.TasksExecuted++; else summary.TasksSkipped++; break;
+                            case "6":  if (RunTask6DriverTelemetryPlugins(log)) summary.TasksExecuted++; else summary.TasksSkipped++; break;
+                            case "7":  if (RunTask7InfPatch(log)) summary.TasksExecuted++; else summary.TasksSkipped++; break;
+                            case "9":  if (RunTask9PostInstallRegistry(log)) summary.TasksExecuted++; else summary.TasksSkipped++; break;
+                            case "10": RunTask10TelemetryEndpoint(roots, log); summary.TasksExecuted++; break;
+                        }
+                    }
+                    // Not for a failed TrustedInstaller revert: carrying on could run the rest with its rights.
+                    catch (Exception ex) when (ex is not TrustedInstallerRevertException)
+                    {
+                        Writer.Counts.Failed++;
+                        log($"[ERROR] Task #{t.Id} stopped: {ex.Message}", LogSeverity.Error);
                     }
                 }
             }
@@ -185,7 +195,9 @@ namespace NvidiaTelemetryReducer
             }
 
             summary.LiveSystemModified = Writer.LiveSystemModified;
-            log($"Completed. Tasks run: {summary.TasksExecuted}, skipped: {summary.TasksSkipped}. Backups: {SessionBackup}", LogSeverity.Header);
+            log($"{(summary.Counts.HasProblems ? "Finished with problems" : "Completed")}: {summary.Counts}. " +
+                $"Tasks run: {summary.TasksExecuted}, skipped: {summary.TasksSkipped}. Backups: {SessionBackup}",
+                summary.Counts.HasProblems ? LogSeverity.Warning : LogSeverity.Header);
             if (summary.LiveSystemModified)
             {
                 log("Heads up: a driver or NVIDIA App update puts these files back. Run NVTR again after updating either.", LogSeverity.Info);
@@ -269,62 +281,64 @@ namespace NvidiaTelemetryReducer
 
         internal UndoSummary UndoEntries(Action<string, LogSeverity> log) => _undo.UndoEntries(log);
 
-        internal void RunTask1Conf(List<string> roots, Action<string, LogSeverity> log)
+        // Edits every file and says how it went. When a file (or all of them, for the types where some file always
+        // has it) doesn't have the setting at all, that's worth a warning: it's how a rename by NVIDIA looks from here.
+        private void EditFiles(string tag, string what, IEnumerable<string> files, Func<string, string, string> edit,
+            Func<string, string, bool> isSet, Func<string, bool>? shouldHaveIt, Action<string, LogSeverity> log, string? note = null)
         {
-            int changed = 0;
-            foreach (string f in NvidiaPaths.EnumerateFilesSafe(roots, "*.conf"))
+            int changed = 0, already = 0, failed = 0, notThere = 0, missing = 0;
+            foreach (string f in files)
             {
-                if (Writer.UpdateTextFileIfChanged(f, TextEdits.Conf, log))
+                switch (Writer.EditTextFile(f, txt => edit(txt, f), txt => isSet(txt, f), log))
                 {
-                    changed++;
-                    log($"[CONF] Updated: {f}", LogSeverity.Success);
+                    case EditResult.Changed:
+                        changed++;
+                        log($"[{tag}] Updated: {f}", LogSeverity.Success);
+                        break;
+                    case EditResult.AlreadySet:
+                        already++;
+                        break;
+                    case EditResult.Failed:
+                        failed++;
+                        break;
+                    default:
+                        notThere++;
+                        if (shouldHaveIt?.Invoke(f) == true)
+                        {
+                            missing++;
+                            log($"[WARN] '{f}' doesn't have the setting NVTR looks for, NVIDIA may have changed it.", LogSeverity.Warning);
+                        }
+                        break;
                 }
             }
-            log($"Summary: {changed} .CONF file(s) updated.", LogSeverity.Info);
+
+            if (shouldHaveIt == null && notThere > 0 && changed + already + failed == 0)
+            {
+                missing++;
+                log($"[WARN] None of the {notThere} {what} file(s) has the setting NVTR looks for, NVIDIA may have changed it.", LogSeverity.Warning);
+            }
+            Writer.Counts.Unexpected += missing;
+
+            log($"Summary: {changed} {what} file(s) updated, {already} already set, {failed} failed.{note}",
+                failed > 0 || note != null ? LogSeverity.Warning : LogSeverity.Info);
         }
 
-        internal void RunTask2Json(List<string> roots, Action<string, LogSeverity> log)
-        {
-            int changed = 0;
-            foreach (string f in NvidiaPaths.EnumerateFilesSafe(roots, "*.json"))
-            {
-                if (Writer.UpdateTextFileIfChanged(f, txt => TextEdits.Json(txt, f), log))
-                {
-                    changed++;
-                    log($"[JSON] Updated: {f}", LogSeverity.Success);
-                }
-            }
-            log($"Summary: {changed} .JSON file(s) updated.", LogSeverity.Info);
-        }
+        internal void RunTask1Conf(List<string> roots, Action<string, LogSeverity> log) =>
+            EditFiles("CONF", ".CONF", NvidiaPaths.EnumerateFilesSafe(roots, "*.conf"),
+                (txt, _) => TextEdits.Conf(txt), (txt, _) => TextEdits.ConfIsSet(txt), null, log);
 
-        private void RunTask3Nvi(List<string> roots, Action<string, LogSeverity> log)
-        {
-            int changed = 0;
-            foreach (string f in NvidiaPaths.EnumerateFilesSafe(roots, "*.nvi"))
-            {
-                if (Writer.UpdateTextFileIfChanged(f, TextEdits.Nvi, log))
-                {
-                    changed++;
-                    log($"[NVI] Updated: {f}", LogSeverity.Success);
-                }
-            }
-            log($"Summary: {changed} .NVI file(s) updated.", LogSeverity.Info);
-        }
+        internal void RunTask2Json(List<string> roots, Action<string, LogSeverity> log) =>
+            EditFiles("JSON", ".JSON", NvidiaPaths.EnumerateFilesSafe(roots, "*.json"),
+                TextEdits.Json, TextEdits.JsonIsSet, TextEdits.JsonShouldHaveIt, log);
 
-        private void RunTask4ArgumentsTxt(List<string> roots, Action<string, LogSeverity> log)
-        {
-            int changed = 0;
-            foreach (string f in NvidiaPaths.EnumerateFilesSafe(roots, "arguments.txt"))
-            {
-                if (!f.Contains("Display.NvContainer", StringComparison.OrdinalIgnoreCase)) continue;
-                if (Writer.UpdateTextFileIfChanged(f, TextEdits.Arguments, log))
-                {
-                    changed++;
-                    log($"[ARGS] Updated: {f}", LogSeverity.Success);
-                }
-            }
-            log($"Summary: {changed} arguments.txt file(s) updated.", LogSeverity.Info);
-        }
+        private void RunTask3Nvi(List<string> roots, Action<string, LogSeverity> log) =>
+            EditFiles("NVI", ".NVI", NvidiaPaths.EnumerateFilesSafe(roots, "*.nvi"),
+                (txt, _) => TextEdits.Nvi(txt), (txt, _) => TextEdits.NviIsSet(txt), null, log);
+
+        private void RunTask4ArgumentsTxt(List<string> roots, Action<string, LogSeverity> log) =>
+            EditFiles("ARGS", "arguments.txt", NvidiaPaths.EnumerateFilesSafe(roots, "arguments.txt")
+                    .Where(f => f.Contains("Display.NvContainer", StringComparison.OrdinalIgnoreCase)),
+                (txt, _) => TextEdits.Arguments(txt), (txt, _) => TextEdits.ArgumentsIsSet(txt), null, log);
 
         private bool RunTask5McpServer(Action<string, LogSeverity> log)
         {
@@ -382,6 +396,7 @@ namespace NvidiaTelemetryReducer
                 if (serviceKey == null)
                 {
                     log($"[WARN] Service key HKLM\\{PluginRegistry.ContainerServiceKey} not found.", LogSeverity.Warning);
+                    Writer.Counts.Unexpected++;
                 }
                 else
                 {
@@ -452,17 +467,9 @@ namespace NvidiaTelemetryReducer
             }).ToList();
             if (driverDirs.Count == 0) return false;
 
-            int changed = 0;
-            foreach (string inf in NvidiaPaths.EnumerateFilesSafe(driverDirs, "*.inf"))
-            {
-                if (Writer.UpdateTextFileIfChanged(inf, TextEdits.Inf, log))
-                {
-                    changed++;
-                    log($"[INF] Updated: {inf}", LogSeverity.Success);
-                }
-            }
-
-            log($"Summary: {changed} .INF file(s) updated. NOTE: NV_DISP.CAT must be re-signed for signed driver loading.", LogSeverity.Warning);
+            EditFiles("INF", ".INF", NvidiaPaths.EnumerateFilesSafe(driverDirs, "*.inf"),
+                (txt, _) => TextEdits.Inf(txt), (txt, _) => TextEdits.InfIsSet(txt), null, log,
+                " NOTE: NV_DISP.CAT must be re-signed for signed driver loading.");
             return true;
         }
 
@@ -479,6 +486,7 @@ namespace NvidiaTelemetryReducer
             if (baseKey == null)
             {
                 log($"[WARN] Registry base HKLM\\{localSystemBase} not found.", LogSeverity.Warning);
+                Writer.Counts.Unexpected++;
                 return false;
             }
 
@@ -508,23 +516,23 @@ namespace NvidiaTelemetryReducer
                 {
                     Writer.SetTrackedRegistryValue(sessionSubKey, "Parameters", updatedParams, paramKind, log);
                 }
+                else if (TextEdits.WatchdogIsSet(currentParams))
+                {
+                    Writer.Counts.AlreadySet++;
+                    log($"[REG] Already set: HKLM\\{sessionSubKey}\\Parameters has -l 0", LogSeverity.Info);
+                }
+                else
+                {
+                    Writer.Counts.Unexpected++;
+                    log($"[WARN] HKLM\\{sessionSubKey}\\Parameters doesn't have the -l setting NVTR looks for, NVIDIA may have changed it.", LogSeverity.Warning);
+                }
             }
 
             return true;
         }
 
-        internal void RunTask10TelemetryEndpoint(List<string> roots, Action<string, LogSeverity> log)
-        {
-            int changed = 0;
-            foreach (string f in NvidiaPaths.EnumerateFilesSafe(roots, "NvTelemetry.json"))
-            {
-                if (Writer.UpdateTextFileIfChanged(f, TextEdits.TelemetryEndpoint, log))
-                {
-                    changed++;
-                    log($"[URL] Updated: {f}", LogSeverity.Success);
-                }
-            }
-            log($"Summary: {changed} NvTelemetry.json file(s) updated.", LogSeverity.Info);
-        }
+        internal void RunTask10TelemetryEndpoint(List<string> roots, Action<string, LogSeverity> log) =>
+            EditFiles("URL", "NvTelemetry.json", NvidiaPaths.EnumerateFilesSafe(roots, "NvTelemetry.json"),
+                (txt, _) => TextEdits.TelemetryEndpoint(txt), (txt, _) => TextEdits.EndpointIsSet(txt), _ => true, log);
     }
 }

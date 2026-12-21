@@ -46,7 +46,13 @@ namespace NvidiaTelemetryReducer
         // Goes into every ledger entry.
         public string ActiveTaskId { get; set; } = "";
 
-        public void BeginRun() => LiveSystemModified = false;
+        public RunCounts Counts { get; private set; } = new();
+
+        public void BeginRun()
+        {
+            LiveSystemModified = false;
+            Counts = new RunCounts();
+        }
 
         private string BackupFile(string filePath, byte[] original, string originalSha256)
         {
@@ -86,7 +92,8 @@ namespace NvidiaTelemetryReducer
             return candidate;
         }
 
-        private void BackupRegistryKey(string subKeyPath)
+        // Just an extra copy to import by hand. Undo works from the ledger, so failing here doesn't stop anything.
+        private void BackupRegistryKey(string subKeyPath, Action<string, LogSeverity> log)
         {
             string normalized = subKeyPath.TrimStart('\\');
             if (normalized.StartsWith(@"HKEY_LOCAL_MACHINE\", StringComparison.OrdinalIgnoreCase))
@@ -115,7 +122,10 @@ namespace NvidiaTelemetryReducer
                 RedirectStandardError = true
             };
             using var proc = Process.Start(psi);
-            proc?.WaitForExit(5000);
+            if (proc == null || !proc.WaitForExit(5000) || proc.ExitCode != 0)
+            {
+                log($"[WARN] Couldn't save the extra .reg copy of HKLM\\{normalized}. Undo doesn't need it.", LogSeverity.Warning);
+            }
         }
 
         internal static string DecodeText(byte[] bytes, out Encoding encoding)
@@ -146,33 +156,46 @@ namespace NvidiaTelemetryReducer
         private static byte[] EncodeText(string text, Encoding encoding) =>
             [.. encoding.GetPreamble(), .. encoding.GetBytes(text)];
 
-        public bool UpdateTextFileIfChanged(string path, Func<string, string> transform, Action<string, LogSeverity> log)
+        public EditResult EditTextFile(string path, Func<string, string> edit, Func<string, bool> isSet, Action<string, LogSeverity> log)
         {
             try
             {
                 byte[] original = File.ReadAllBytes(path);
                 string raw = DecodeText(original, out Encoding encoding);
-                string updated = transform(raw);
-                if (string.Equals(raw, updated, StringComparison.Ordinal)) return false;
+                string updated = edit(raw);
+                if (string.Equals(raw, updated, StringComparison.Ordinal))
+                {
+                    if (!isSet(raw)) return EditResult.NotThere;
+                    Counts.AlreadySet++;
+                    return EditResult.AlreadySet;
+                }
 
-                return ChangeFile(ChangeKind.FileModified, path, original, EncodeText(updated, encoding), log);
+                return Count(ChangeFile(ChangeKind.FileModified, path, original, EncodeText(updated, encoding), log));
             }
             catch (Exception ex) when (ex is not TrustedInstallerRevertException)
             {
                 log($"[WARN] Could not process '{path}': {ex.Message}", LogSeverity.Warning);
-                return false;
+                return Count(false);
             }
+        }
+
+        private EditResult Count(bool changed)
+        {
+            if (changed) Counts.Changed++;
+            else Counts.Failed++;
+            return changed ? EditResult.Changed : EditResult.Failed;
         }
 
         public bool TryDeleteFile(string path, Action<string, LogSeverity> log)
         {
             try
             {
-                return ChangeFile(ChangeKind.FileDeleted, path, File.ReadAllBytes(path), null, log);
+                return Count(ChangeFile(ChangeKind.FileDeleted, path, File.ReadAllBytes(path), null, log)) == EditResult.Changed;
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 log($"[WARN] File locked or access denied: {path} ({ex.Message})", LogSeverity.Warning);
+                Count(false);
                 return false;
             }
         }
@@ -289,7 +312,25 @@ namespace NvidiaTelemetryReducer
             _ledger.Append(change);
         }
 
+        // One value that can't be written doesn't stop the others.
         public bool SetTrackedRegistryValue(string subKeyPath, string valueName, object newValue, RegistryValueKind newKind, Action<string, LogSeverity> log)
+        {
+            try
+            {
+                var result = SetRegistryValue(subKeyPath, valueName, newValue, newKind, log);
+                if (result == EditResult.AlreadySet) Counts.AlreadySet++;
+                else Count(result == EditResult.Changed);
+                return result == EditResult.Changed;
+            }
+            catch (Exception ex)
+            {
+                log($"[ERROR] Couldn't set HKLM\\{subKeyPath}\\{valueName}: {ex.Message}", LogSeverity.Error);
+                Count(false);
+                return false;
+            }
+        }
+
+        private EditResult SetRegistryValue(string subKeyPath, string valueName, object newValue, RegistryValueKind newKind, Action<string, LogSeverity> log)
         {
             bool keyCreated;
             bool valueExisted = false;
@@ -312,15 +353,15 @@ namespace NvidiaTelemetryReducer
             if (valueExisted && prevKind == newKind && string.Equals(prevData, newData, StringComparison.Ordinal))
             {
                 log($"[REG] Already set: HKLM\\{subKeyPath}\\{valueName} = ({newKind}) {newData}", LogSeverity.Info);
-                return false;
+                return EditResult.AlreadySet;
             }
 
             if (!keyCreated)
             {
-                BackupRegistryKey(subKeyPath);
+                BackupRegistryKey(subKeyPath, log);
             }
 
-            // Entry first, same as files. If it can't be saved this throws and the run stops with nothing changed here.
+            // Entry first, same as files. If it can't be saved this throws and the value stays as it was.
             var entry = new TrackedChange
             {
                 Kind = ChangeKind.RegistryValueSet,
@@ -343,7 +384,7 @@ namespace NvidiaTelemetryReducer
                 {
                     _ledger.Discard(entry.Sequence);
                     log($"[WARN] Could not open or create HKLM\\{subKeyPath}.", LogSeverity.Warning);
-                    return false;
+                    return EditResult.Failed;
                 }
                 writeKey.SetValue(valueName, newValue, newKind);
             }
@@ -356,8 +397,18 @@ namespace NvidiaTelemetryReducer
             }
             LiveSystemModified = true;
 
+            using (var check = _hive.OpenSubKey(subKeyPath))
+            {
+                object? now = check?.GetValue(valueName, null, RegistryValueOptions.DoNotExpandEnvironmentNames);
+                if (now == null || check!.GetValueKind(valueName) != newKind || RegistryValues.Serialize(now, newKind) != newData)
+                {
+                    log($"[ERROR] HKLM\\{subKeyPath}\\{valueName} doesn't have what NVTR just wrote, something else changed it.", LogSeverity.Error);
+                    return EditResult.Failed;
+                }
+            }
+
             log($"[REG] HKLM\\{subKeyPath}\\{valueName}: {(valueExisted ? $"({prevKind}) {prevData}" : "<absent>")} -> ({newKind}) {newData}", LogSeverity.Success);
-            return true;
+            return EditResult.Changed;
         }
     }
 }

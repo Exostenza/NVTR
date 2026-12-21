@@ -741,7 +741,7 @@ namespace NvidiaTelemetryReducer
 
             _settingsDirty = true;
             SaveSettings();
-            BasicLastActionText.Text = $"Saved and applied at {DateTime.Now.ToString("HH:mm:ss", CultureInfo.CurrentCulture)}.";
+            BasicLastActionText.Text = "Settings saved, not applied yet.";
 
             if (!Elevation.IsAdmin())
             {
@@ -753,7 +753,10 @@ namespace NvidiaTelemetryReducer
                 return;
             }
 
-            await ExecuteSelectedTasksAsync("Basic Mode");
+            if (await ExecuteSelectedTasksAsync("Basic Mode") is { } counts)
+            {
+                BasicLastActionText.Text = $"Last run at {DateTime.Now.ToString("HH:mm:ss", CultureInfo.CurrentCulture)}: {counts}.";
+            }
         }
 
         private async void RunButton_Click(object sender, RoutedEventArgs e)
@@ -771,14 +774,15 @@ namespace NvidiaTelemetryReducer
             ? ex.Message + "\n\nClose and reopen NVTR before doing anything else."
             : ex.Message;
 
-        private async Task ExecuteSelectedTasksAsync(string sourceLabel)
+        // null if it didn't get to run, or stopped halfway.
+        private async Task<RunCounts?> ExecuteSelectedTasksAsync(string sourceLabel)
         {
             var selected = _engine.Tasks.Where(t => t.Enabled).ToList();
             if (selected.Count == 0)
             {
                 MessageBox.Show(this, "Turn on at least one task first.", "Nothing selected",
                     MessageBoxButton.OK, MessageBoxImage.Information);
-                return;
+                return null;
             }
 
             // Checked here so nobody answers all the other questions first. Execute checks it again.
@@ -786,7 +790,7 @@ namespace NvidiaTelemetryReducer
             {
                 AppendLog("[ERROR] Not running: " + newer, LogSeverity.Error);
                 MessageBox.Show(this, newer, "Newer NVTR needed", MessageBoxButton.OK, MessageBoxImage.Warning);
-                return;
+                return null;
             }
 
             string prePath = PreInstallPathBox.Text.Trim().Trim('"');
@@ -794,7 +798,7 @@ namespace NvidiaTelemetryReducer
             {
                 MessageBox.Show(this, "Pick the extracted installer folder first, Pre-Install Only needs it.",
                     "No folder picked", MessageBoxButton.OK, MessageBoxImage.Warning);
-                return;
+                return null;
             }
 
             if (_scope is TargetScope.PreInstallOnly or TargetScope.Both &&
@@ -808,7 +812,7 @@ namespace NvidiaTelemetryReducer
                     MessageBox.Show(this,
                         $"That folder can't be used: {refusal}. Pick the folder you extracted the NVIDIA installer to.",
                         "Wrong folder", MessageBoxButton.OK, MessageBoxImage.Warning);
-                    return;
+                    return null;
                 }
             }
 
@@ -820,12 +824,12 @@ namespace NvidiaTelemetryReducer
                 MessageBox.Show(this,
                     "Some of the selected tasks need admin rights. Run NVTR as administrator, or turn off the post-install and registry tasks.",
                     "Admin rights needed", MessageBoxButton.OK, MessageBoxImage.Warning);
-                return;
+                return null;
             }
 
             if (_scope != TargetScope.PreInstallOnly && !await WaitForNvidiaAppsClosedAsync())
             {
-                return;
+                return null;
             }
 
             // Pre-install only edits an extracted folder, a restore point wouldn't cover anything there.
@@ -838,7 +842,7 @@ namespace NvidiaTelemetryReducer
                     MessageBoxButton.YesNoCancel,
                     MessageBoxImage.Question);
 
-                if (ask == MessageBoxResult.Cancel) return;
+                if (ask == MessageBoxResult.Cancel) return null;
                 if (ask == MessageBoxResult.Yes)
                 {
                     var rp = await CreateRestorePointAsync();
@@ -849,7 +853,7 @@ namespace NvidiaTelemetryReducer
                             "System Restore Point",
                             MessageBoxButton.YesNo,
                             MessageBoxImage.Warning);
-                        if (goOn != MessageBoxResult.Yes) return;
+                        if (goOn != MessageBoxResult.Yes) return null;
                     }
                 }
             }
@@ -879,14 +883,21 @@ namespace NvidiaTelemetryReducer
             }
             finally
             {
-                SetBusy(false, "Completed.");
+                SetBusy(false, summary == null ? "Stopped by an error, see the Activity Log." : $"Finished: {summary.Counts}.");
                 RefreshTargetsView();
             }
 
-            if (summary != null && summary.LiveSystemModified && !summary.ServicesRestarted)
+            if (summary == null) return null;
+
+            if (summary.Counts.ProblemText() is { } problems)
+            {
+                MessageBox.Show(this, problems, "Finished with problems", MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+            if (summary.LiveSystemModified && !summary.ServicesRestarted)
             {
                 await OfferServiceRestartAsync();
             }
+            return summary.Counts;
         }
 
         // Asks until they're closed or the user gives up. We don't kill them: the user might have unsaved stuff open.

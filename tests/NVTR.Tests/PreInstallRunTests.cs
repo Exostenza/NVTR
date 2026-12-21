@@ -104,21 +104,21 @@ public sealed class PreInstallRunTests : IDisposable
         Assert.Equal(new[]
         {
             @"Success: [CONF] Updated: <tmp>\extracted\a.conf",
-            "Info: Summary: 1 .CONF file(s) updated.",
+            "Info: Summary: 1 .CONF file(s) updated, 0 already set, 0 failed.",
             @"Success: [JSON] Updated: <tmp>\extracted\NvTelemetry.json",
-            "Info: Summary: 1 .JSON file(s) updated.",
+            "Info: Summary: 1 .JSON file(s) updated, 0 already set, 0 failed.",
             @"Success: [NVI] Updated: <tmp>\extracted\c.nvi",
-            "Info: Summary: 1 .NVI file(s) updated.",
+            "Info: Summary: 1 .NVI file(s) updated, 0 already set, 0 failed.",
             @"Success: [ARGS] Updated: <tmp>\extracted\Display.NvContainer\arguments.txt",
-            "Info: Summary: 1 arguments.txt file(s) updated.",
+            "Info: Summary: 1 arguments.txt file(s) updated, 0 already set, 0 failed.",
             "Warning: [SKIP] Task 5 applies post-install only.",
             "Warning: [SKIP] Task 6 applies post-install only.",
             @"Success: [INF] Updated: <tmp>\extracted\Display.Driver\nv.inf",
-            "Warning: Summary: 1 .INF file(s) updated. NOTE: NV_DISP.CAT must be re-signed for signed driver loading.",
+            "Warning: Summary: 1 .INF file(s) updated, 0 already set, 0 failed. NOTE: NV_DISP.CAT must be re-signed for signed driver loading.",
             "Warning: [SKIP] Task 9 applies post-install only.",
             @"Success: [URL] Updated: <tmp>\extracted\NvTelemetry.json",
-            "Info: Summary: 1 NvTelemetry.json file(s) updated.",
-            $@"Header: Completed. Tasks run: 6, skipped: 3. Backups: <tmp>\data\backups\{engine.SessionId}"
+            "Info: Summary: 1 NvTelemetry.json file(s) updated, 0 already set, 0 failed.",
+            $@"Header: Completed: 6 changed, 0 already set, 0 failed. Tasks run: 6, skipped: 3. Backups: <tmp>\data\backups\{engine.SessionId}"
         }, _log.Skip(2).Where(l => !l.StartsWith("Header: --- Running #", StringComparison.Ordinal)));
 
         var changes = _ledger.Load().Changes;
