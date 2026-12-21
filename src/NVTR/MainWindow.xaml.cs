@@ -110,7 +110,7 @@ namespace NvidiaTelemetryReducer
             BackupPathDetailText.Text = _engine.SessionBackup;
             SettingsPathDetailText.Text = $"Settings: {TelemetryEngine.GetSettingsFilePath()}";
             LogPathDetailText.Text = $"Log file: {TelemetryEngine.GetDefaultLogFilePath()}";
-            FooterBackupText.Text = $"{TelemetryEngine.AppVersion}  •  Backups: {_engine.SessionBackup}";
+            FooterBackupPath.Text = _engine.SessionBackup;
 
             UpdateTask6ModePanelState();
             UpdateScopeVisuals();
