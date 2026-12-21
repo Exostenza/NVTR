@@ -1,4 +1,4 @@
-# NVTR EXOSTENZA EDITION™ (v0.0.6.1) — User Guide & Features Overview
+# NVTR EXOSTENZA EDITION™ — User Guide & Features Overview
 
 ## 1. Quick start (Basic Mode)
 
@@ -68,7 +68,7 @@
   Replaces `prod.otel.kaizen.nvidia.com` with `0.0.0.0` in `NvTelemetry.json`.
   Does not alter `ops-gx.nvidia.com`. No re-signing required.
 
-## 4. Service handling & TrustedInstaller (v0.0.6.1)
+## 4. Service handling & TrustedInstaller
 
 - **Native Service Control:** NVIDIA service status checks and start/stop/restart
   operations use .NET ServiceController directly instead of calling `sc.exe`.

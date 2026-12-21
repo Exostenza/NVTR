@@ -1,7 +1,7 @@
 <Window x:Class="NvidiaTelemetryReducer.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="NVTR Exostenza Edition™ v0.0.6.1"
+        Title="NVTR Exostenza Edition™"
         Icon="Assets/nvtr.ico"
         Width="1140" Height="820"
         MinWidth="960" MinHeight="640"
@@ -44,7 +44,7 @@
                                 </RadialGradientBrush>
                             </Image.OpacityMask>
                         </Image>
-                        <TextBlock Text="v0.0.6.1"
+                        <TextBlock x:Name="SidebarVersionText"
                                    FontSize="12"
                                    FontWeight="SemiBold"
                                    Foreground="{StaticResource TextSecondary}"

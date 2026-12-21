@@ -16,9 +16,11 @@ namespace NvidiaTelemetryReducer
 {
     internal sealed class UserGuideWindow : Window
     {
+        private static readonly string GuideTitle = $"NVTR EXOSTENZA EDITION™ ({AppInfo.AppVersion}) — USER GUIDE & FEATURES OVERVIEW";
+
         // Replace this text verbatim if embedding an updated external USER_GUIDE.txt.
-        public const string UserGuideText = """
-NVTR EXOSTENZA EDITION™ (v0.0.6.1) — USER GUIDE & FEATURES OVERVIEW
+        public static readonly string UserGuideText = $"""
+{GuideTitle}
 
 ---------------------------
 
@@ -90,7 +92,7 @@ Network Telemetry Endpoint (PRE/POST, Admin)
 
 ---------------------------------
 
-4. SERVICE HANDLING & TRUSTEDINSTALLER (v0.0.6.1)
+4. SERVICE HANDLING & TRUSTEDINSTALLER
 
 - Native Service Control: NVIDIA service status checks and start/stop/restart
   operations use .NET ServiceController directly instead of calling sc.exe.
@@ -139,9 +141,9 @@ and avoid editing .INF files unless you plan to re-sign NV_DISP.CAT.
 """;
 
         // Lines rendered in bold in the in-app RichTextBox while keeping UserGuideText plain for Copy/Save.
-        private static readonly HashSet<string> BoldLines = new(StringComparer.Ordinal)
+        internal static readonly HashSet<string> BoldLines = new(StringComparer.Ordinal)
         {
-            "NVTR EXOSTENZA EDITION™ (v0.0.6.1) — USER GUIDE & FEATURES OVERVIEW",
+            GuideTitle,
             "1. QUICK START (BASIC MODE)",
             "2. TARGET SCOPES (TASKS TAB)",
             "3. TASK REFERENCE (DEFAULTS: 7 OF 9 ON)",
@@ -149,7 +151,7 @@ and avoid editing .INF files unless you plan to re-sign NV_DISP.CAT.
             "Component Removal, Plugins & Post-Install Registry (POST-ONLY, Admin)",
             "Pre-Install .INF Patching (PRE-ONLY — RE-SIGN REQUIRED)",
             "Network Telemetry Endpoint (PRE/POST, Admin)",
-            "4. SERVICE HANDLING & TRUSTEDINSTALLER (v0.0.6.1)",
+            "4. SERVICE HANDLING & TRUSTEDINSTALLER",
             "5. SAVED SETTINGS, BACKUPS & LOGS",
             "6. REPORTING AN ISSUE",
             "7. ATTRIBUTION & DISCLAIMER"

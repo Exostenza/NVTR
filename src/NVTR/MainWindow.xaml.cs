@@ -52,6 +52,8 @@ namespace NvidiaTelemetryReducer
         public MainWindow(string? initialPreInstallPath)
         {
             InitializeComponent();
+            Title = $"{AppInfo.AppName} {AppInfo.AppVersion}";
+            SidebarVersionText.Text = AppInfo.AppVersion;
 
             _taskToggles = new Dictionary<string, CheckBox>
             {
