@@ -30,11 +30,6 @@ namespace NvidiaTelemetryReducer
         private bool _activeStopNvTopps;
         private string _activeTaskId = "";
 
-        // The -r -l N -p edit in Watchdog\Session Parameters (and the same line in the .INF). Undo checks forged
-        // ledger entries against this exact rule, so both have to use the same one.
-        internal const string WatchdogLogLevelPattern = @"(-r\s+-l\s+)[1-6](\s+-p)";
-        internal const string WatchdogLogLevelReplacement = "${1}0${2}";
-
         private readonly Func<Action<string, LogSeverity>, ITrustedInstallerScope> _enterTrustedInstaller;
         private readonly Func<UndoTargets> _undoTargets;
         private readonly string _driverStoreRoot;
@@ -823,8 +818,7 @@ namespace NvidiaTelemetryReducer
             int changed = 0;
             foreach (string f in NvidiaPaths.EnumerateFilesSafe(roots, "*.conf"))
             {
-                if (UpdateTextFileIfChanged(f, txt =>
-                    Regex.Replace(txt, @"(""LogLevel""\s*:\s*)[1-6]\b", "${1}0"), log))
+                if (UpdateTextFileIfChanged(f, TextEdits.Conf, log))
                 {
                     changed++;
                     log($"[CONF] Updated: {f}", LogSeverity.Success);
@@ -836,50 +830,9 @@ namespace NvidiaTelemetryReducer
         internal void RunTask2Json(List<string> roots, Action<string, LogSeverity> log)
         {
             int changed = 0;
-            var rxInsert = new Regex(
-                @"^(?<indent>[ \t]*)""logSizeLimit""\s*:\s*(?<val>\d+)(?<comma>[ \t]*,)?(?<tailComment>[ \t]*)(?<nl>\r?\n)",
-                RegexOptions.Multiline);
-
             foreach (string f in NvidiaPaths.EnumerateFilesSafe(roots, "*.json"))
             {
-                if (UpdateTextFileIfChanged(f, txt =>
-                {
-                    string outTxt = txt;
-                    if (outTxt.Contains("\"logSizeLimit\"", StringComparison.Ordinal))
-                    {
-                        outTxt = rxInsert.Replace(outTxt, m =>
-                        {
-                            string indent = m.Groups["indent"].Value;
-                            string val = m.Groups["val"].Value;
-                            bool hadComma = m.Groups["comma"].Success;
-                            string nl = m.Groups["nl"].Value;
-
-                            int objStart = outTxt.LastIndexOf('{', m.Index);
-                            int objEnd = outTxt.IndexOf('}', m.Index + m.Length);
-                            if (objStart >= 0 && objEnd > objStart)
-                            {
-                                string objBody = outTxt.Substring(objStart, objEnd - objStart + 1);
-                                if (Regex.IsMatch(objBody, @"""logLevel""\s*:", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant))
-                                {
-                                    return m.Value;
-                                }
-                            }
-
-                            string newLogLevelComma = hadComma ? "," : "";
-                            return $"{indent}\"logSizeLimit\": {val},{nl}{indent}\"logLevel\": 0{newLogLevelComma}{nl}";
-                        });
-                    }
-
-                    outTxt = Regex.Replace(outTxt, @"(""(?i:logLevel)""\s*:\s*)[1-6]\b", "${1}0", RegexOptions.CultureInvariant);
-
-                    // From the guide (found by u/TRTSC): NVIDIA App's product-config.json uses "level" instead of LogLevel.
-                    // Only that file though, "level" means other things in other .json files.
-                    if (Path.GetFileName(f).Equals("product-config.json", StringComparison.OrdinalIgnoreCase))
-                    {
-                        outTxt = Regex.Replace(outTxt, @"(""level""\s*:\s*)""debug""", "${1}\"error\"");
-                    }
-                    return outTxt;
-                }, log))
+                if (UpdateTextFileIfChanged(f, txt => TextEdits.Json(txt, f), log))
                 {
                     changed++;
                     log($"[JSON] Updated: {f}", LogSeverity.Success);
@@ -893,8 +846,7 @@ namespace NvidiaTelemetryReducer
             int changed = 0;
             foreach (string f in NvidiaPaths.EnumerateFilesSafe(roots, "*.nvi"))
             {
-                if (UpdateTextFileIfChanged(f, txt =>
-                    Regex.Replace(txt, @"(""LogLevel""\s+value\s*=\s*"")[1-6]("")", "${1}0${2}"), log))
+                if (UpdateTextFileIfChanged(f, TextEdits.Nvi, log))
                 {
                     changed++;
                     log($"[NVI] Updated: {f}", LogSeverity.Success);
@@ -906,12 +858,10 @@ namespace NvidiaTelemetryReducer
         private void RunTask4ArgumentsTxt(List<string> roots, Action<string, LogSeverity> log)
         {
             int changed = 0;
-            var rxArgs = new Regex(@"^([ \t]*-l[ \t]*\r?\n[ \t]*)[1-6]([ \t]*\r?)$", RegexOptions.Multiline);
-
             foreach (string f in NvidiaPaths.EnumerateFilesSafe(roots, "arguments.txt"))
             {
                 if (!f.Contains("Display.NvContainer", StringComparison.OrdinalIgnoreCase)) continue;
-                if (UpdateTextFileIfChanged(f, txt => rxArgs.Replace(txt, "${1}0${2}"), log))
+                if (UpdateTextFileIfChanged(f, TextEdits.Arguments, log))
                 {
                     changed++;
                     log($"[ARGS] Updated: {f}", LogSeverity.Success);
@@ -1036,44 +986,9 @@ namespace NvidiaTelemetryReducer
             if (driverDirs.Count == 0) return false;
 
             int changed = 0;
-            var rxLogFile = new Regex(
-                @"^(?<indent>[ \t]*)HKR\s*,\s*""(?<sub>[^""]+)""\s*,\s*LogFile\s*,[^\r\n]+(?<nl>\r?\n)",
-                RegexOptions.Multiline | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
-
             foreach (string inf in NvidiaPaths.EnumerateFilesSafe(driverDirs, "*.inf"))
             {
-                if (UpdateTextFileIfChanged(inf, txt =>
-                {
-                    string outTxt = Regex.Replace(
-                        txt,
-                        @"(LogLevel\s*,\s*%REG_DWORD%\s*,\s*0x0000000)[1-6]\b",
-                        "${1}0",
-                        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
-
-                    outTxt = Regex.Replace(outTxt, WatchdogLogLevelPattern, WatchdogLogLevelReplacement);
-
-                    outTxt = rxLogFile.Replace(outTxt, m =>
-                    {
-                        string indent = m.Groups["indent"].Value;
-                        string line = m.Value.TrimEnd('\r', '\n');
-                        string subk = m.Groups["sub"].Value;
-                        string nl = m.Groups["nl"].Value;
-
-                        int windowStart = Math.Max(0, m.Index - 400);
-                        int windowEnd = Math.Min(outTxt.Length, m.Index + m.Length + 400);
-                        string localBlock = outTxt.Substring(windowStart, windowEnd - windowStart);
-                        string subPattern = $@"^\s*HKR\s*,\s*""{Regex.Escape(subk)}""\s*,\s*LogLevel\b";
-
-                        if (Regex.IsMatch(localBlock, subPattern, RegexOptions.Multiline | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant))
-                        {
-                            return m.Value;
-                        }
-
-                        return $"{line}{nl}{indent}HKR,\"{subk}\",LogLevel,%REG_DWORD%,0x00000000{nl}";
-                    });
-
-                    return outTxt;
-                }, log))
+                if (UpdateTextFileIfChanged(inf, TextEdits.Inf, log))
                 {
                     changed++;
                     log($"[INF] Updated: {inf}", LogSeverity.Success);
@@ -1121,7 +1036,7 @@ namespace NvidiaTelemetryReducer
 
             if (currentParams != null)
             {
-                string updatedParams = Regex.Replace(currentParams, WatchdogLogLevelPattern, WatchdogLogLevelReplacement);
+                string updatedParams = TextEdits.WatchdogParameters(currentParams);
                 if (!string.Equals(currentParams, updatedParams, StringComparison.Ordinal))
                 {
                     SetTrackedRegistryValue(sessionSubKey, "Parameters", updatedParams, paramKind, log);
@@ -1136,8 +1051,7 @@ namespace NvidiaTelemetryReducer
             int changed = 0;
             foreach (string f in NvidiaPaths.EnumerateFilesSafe(roots, "NvTelemetry.json"))
             {
-                if (UpdateTextFileIfChanged(f, txt =>
-                    Regex.Replace(txt, @"prod\.otel\.kaizen\.nvidia\.com", "0.0.0.0", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant), log))
+                if (UpdateTextFileIfChanged(f, TextEdits.TelemetryEndpoint, log))
                 {
                     changed++;
                     log($"[URL] Updated: {f}", LogSeverity.Success);

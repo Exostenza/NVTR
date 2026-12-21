@@ -269,7 +269,7 @@ namespace NvidiaTelemetryReducer
                 // The only edit NVTR makes to Parameters is the -l digit, so the old value has to turn into the
                 // new one under that exact rule. Otherwise a forged entry could "restore" extra arguments.
                 case "Parameters" when c.ValueExistedBefore && c.PreviousValueData != null &&
-                    Regex.Replace(c.PreviousValueData, TelemetryEngine.WatchdogLogLevelPattern, TelemetryEngine.WatchdogLogLevelReplacement) == c.NewValueData:
+                    Regex.Replace(c.PreviousValueData, TextEdits.WatchdogLogLevelPattern, TextEdits.WatchdogLogLevelReplacement) == c.NewValueData:
                     return null;
 
                 default:
