@@ -66,7 +66,9 @@ Component Removal, Plugins & Post-Install Registry (POST-ONLY, Admin)
      Removes Plugins\aiuser\McpServerPlugin.dll and McpServer\NvAppMcpServer.exe
      (backed up before deletion).
 -  #6 Optional Driver Telemetry Plugins (Default: ON — DisableLoad mode)
-     Targets _NvGSTPlugin, _NvTopps, and _DisplayDriverRAS. Leaves
+     Targets _NvGSTPlugin and _DisplayDriverRAS. _NvTopps is optional
+     (off by default): NVIDIA App's Performance tab uses it, and with it
+     stopped the tab takes about 10 seconds to show numbers. Leaves
      _NvMsgBusBroadcast.dll and NvProfileUpdaterPlugin.dll intact.
      Modes: DisableLoad Registry (default, reversible, no DLL deletion),
      Delete Optional DLLs, or Both.

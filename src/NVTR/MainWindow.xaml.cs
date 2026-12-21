@@ -31,6 +31,7 @@ namespace NvidiaTelemetryReducer
 
         private TargetScope _scope = TargetScope.AfterInstallOnly;
         private PluginCleanupMode _pluginMode = PluginCleanupMode.DisableLoadOnly;
+        private bool _stopNvTopps;
         private bool _isBusy;
         private bool _restorePointCreated;
         private bool _suppressSettingsSave = true;
@@ -91,6 +92,7 @@ namespace NvidiaTelemetryReducer
             _engine.ApplyTaskStates(saved.TaskEnabledStates);
             _scope = saved.Scope;
             _pluginMode = saved.PluginMode;
+            _stopNvTopps = saved.StopNvTopps;
             PreInstallPathBox.Text = saved.PreInstallPath;
 
             if (!string.IsNullOrWhiteSpace(initialPreInstallPath) && Directory.Exists(initialPreInstallPath))
@@ -223,6 +225,7 @@ namespace NvidiaTelemetryReducer
                 Scope = _scope,
                 PreInstallPath = PreInstallPathBox.Text.Trim().Trim('"'),
                 PluginMode = _pluginMode,
+                StopNvTopps = _stopNvTopps,
                 TaskEnabledStates = _engine.SnapshotTaskStates()
             };
 
@@ -248,6 +251,7 @@ namespace NvidiaTelemetryReducer
             ModeRegRadio.IsChecked = _pluginMode == PluginCleanupMode.DisableLoadOnly;
             ModeDllRadio.IsChecked = _pluginMode == PluginCleanupMode.DeleteDllsOnly;
             ModeBothRadio.IsChecked = _pluginMode == PluginCleanupMode.Both;
+            StopNvToppsToggle.IsChecked = _stopNvTopps;
         }
 
         private void UpdateTask6ModePanelState()
@@ -490,6 +494,17 @@ namespace NvidiaTelemetryReducer
             }
         }
 
+        private void StopNvToppsToggle_Changed(object sender, RoutedEventArgs e)
+        {
+            if (!_initialized) return;
+            _stopNvTopps = StopNvToppsToggle.IsChecked == true;
+            if (!_suppressSettingsSave)
+            {
+                _settingsDirty = true;
+                SaveSettings();
+            }
+        }
+
         private void EnableAllButton_Click(object sender, RoutedEventArgs e)
         {
             foreach (var t in _engine.Tasks) t.Enabled = true;
@@ -515,6 +530,7 @@ namespace NvidiaTelemetryReducer
             {
                 _engine.ApplyBasicDefaults();
                 _pluginMode = PluginCleanupMode.DisableLoadOnly;
+                _stopNvTopps = false;
                 SyncPluginModeRadiosFromState();
                 SyncUiFromTaskState();
                 UpdateTask6ModePanelState();
@@ -629,6 +645,7 @@ namespace NvidiaTelemetryReducer
             {
                 _scope = TargetScope.AfterInstallOnly;
                 _pluginMode = PluginCleanupMode.DisableLoadOnly;
+                _stopNvTopps = false;
                 _engine.ApplyBasicDefaults();
                 SyncScopeRadiosFromState();
                 SyncPluginModeRadiosFromState();
@@ -753,6 +770,7 @@ namespace NvidiaTelemetryReducer
                 Scope = _scope,
                 PreInstallPath = prePath,
                 PluginMode = _pluginMode,
+                StopNvTopps = _stopNvTopps,
                 SelectedTasks = selected
             };
 

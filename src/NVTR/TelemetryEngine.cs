@@ -58,6 +58,7 @@ namespace NvidiaTelemetryReducer
         public TargetScope Scope { get; set; } = TargetScope.AfterInstallOnly;
         public string PreInstallPath { get; set; } = "";
         public PluginCleanupMode PluginMode { get; set; } = PluginCleanupMode.DisableLoadOnly;
+        public bool StopNvTopps { get; set; }
         public Dictionary<string, bool> TaskEnabledStates { get; set; } = TelemetryEngine.GetDefaultTaskEnabledMap();
     }
 
@@ -66,6 +67,7 @@ namespace NvidiaTelemetryReducer
         public TargetScope Scope { get; init; }
         public string PreInstallPath { get; init; } = "";
         public PluginCleanupMode PluginMode { get; init; } = PluginCleanupMode.DisableLoadOnly;
+        public bool StopNvTopps { get; init; }
         public List<TaskItem> SelectedTasks { get; init; } = new();
     }
 
@@ -467,6 +469,7 @@ namespace NvidiaTelemetryReducer
         private string? _preInstallRefusal;
         private TargetScope _activeScope = TargetScope.AfterInstallOnly;
         private PluginCleanupMode _activePluginMode = PluginCleanupMode.DisableLoadOnly;
+        private bool _activeStopNvTopps;
         private string _activeTaskId = "";
 
         // The -r -l N -p edit in Watchdog\Session Parameters (and the same line in the .INF). Undo checks forged
@@ -1398,6 +1401,7 @@ namespace NvidiaTelemetryReducer
             _activePreInstallPath = options.PreInstallPath;
             _activeScope = options.Scope;
             _activePluginMode = options.PluginMode;
+            _activeStopNvTopps = options.StopNvTopps;
 
             var summary = new RunSummary();
 
@@ -1416,7 +1420,7 @@ namespace NvidiaTelemetryReducer
 
             var roots = GetActiveRoots();
 
-            log($"Session started — {AppName} {AppVersion} (Scope: {options.Scope}, Task #6 Mode: {options.PluginMode})", LogSeverity.Header);
+            log($"Session started — {AppName} {AppVersion} (Scope: {options.Scope}, Task #6 Mode: {options.PluginMode}, _NvTopps: {(options.StopNvTopps ? "stopped" : "left alone")})", LogSeverity.Header);
             log($"Backup directory: {SessionBackup}", LogSeverity.Info);
 
             bool touchLiveSystem = options.Scope is TargetScope.AfterInstallOnly or TargetScope.Both;
@@ -2279,6 +2283,12 @@ namespace NvidiaTelemetryReducer
             return true;
         }
 
+        // _NvTopps feeds NVIDIA App's Performance tab: stopped, the tab shows N/A for ~10 s before the numbers
+        // show up. So it's only stopped when the user asks for it.
+        internal static string[] PluginsToStop(bool stopNvTopps) => stopNvTopps
+            ? new[] { "_NvGSTPlugin", "_NvTopps", "_DisplayDriverRAS" }
+            : new[] { "_NvGSTPlugin", "_DisplayDriverRAS" };
+
         private bool RunTask6DriverTelemetryPlugins(Action<string, LogSeverity> log)
         {
             if (_activeScope == TargetScope.PreInstallOnly)
@@ -2287,7 +2297,7 @@ namespace NvidiaTelemetryReducer
                 return false;
             }
 
-            string[] baseNames = { "_NvGSTPlugin", "_NvTopps", "_DisplayDriverRAS" };
+            string[] baseNames = PluginsToStop(_activeStopNvTopps);
 
             if (_activePluginMode is PluginCleanupMode.DisableLoadOnly or PluginCleanupMode.Both)
             {
