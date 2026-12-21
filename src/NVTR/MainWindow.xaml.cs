@@ -717,7 +717,7 @@ namespace NvidiaTelemetryReducer
                 return;
             }
 
-            if (_scope != TargetScope.PreInstallOnly && !WaitForNvidiaAppsClosed())
+            if (_scope != TargetScope.PreInstallOnly && !await WaitForNvidiaAppsClosedAsync())
             {
                 return;
             }
@@ -783,11 +783,11 @@ namespace NvidiaTelemetryReducer
         }
 
         // Asks until they're closed or the user gives up. We don't kill them: the user might have unsaved stuff open.
-        private bool WaitForNvidiaAppsClosed()
+        private async Task<bool> WaitForNvidiaAppsClosedAsync()
         {
+            var open = TelemetryEngine.FindOpenNvidiaApps();
             while (true)
             {
-                var open = TelemetryEngine.FindOpenNvidiaApps();
                 if (open.Count == 0) return true;
 
                 var answer = MessageBox.Show(this,
@@ -803,6 +803,11 @@ namespace NvidiaTelemetryReducer
                     AppendLog($"Stopped: {string.Join(" and ", open)} still open.", LogSeverity.Warning);
                     return false;
                 }
+
+                // Busy while waiting, so a second click can't start another run meanwhile.
+                SetBusy(true, "Waiting for NVIDIA apps to close...");
+                try { open = await TelemetryEngine.WaitForNvidiaAppsToClose(TimeSpan.FromSeconds(5)); }
+                finally { SetBusy(false, "Ready."); }
             }
         }
 
@@ -836,7 +841,7 @@ namespace NvidiaTelemetryReducer
                 return;
             }
 
-            if (!WaitForNvidiaAppsClosed())
+            if (!await WaitForNvidiaAppsClosedAsync())
             {
                 return;
             }

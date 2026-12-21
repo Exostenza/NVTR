@@ -430,6 +430,23 @@ namespace NvidiaTelemetryReducer
         internal static List<string> FindOpenNvidiaApps(Func<string, bool> isRunning) =>
             NvidiaUiApps.Where(app => isRunning(app.Process)).Select(app => app.Name).ToList();
 
+        public static Task<List<string>> WaitForNvidiaAppsToClose(TimeSpan timeout) =>
+            WaitForNvidiaAppsToClose(IsProcessRunning, timeout, TimeSpan.FromMilliseconds(500), Task.Delay);
+
+        // NVIDIA App needs a second or two to shut all its processes down after the window closes,
+        // so give it a moment before telling the user it's still open.
+        internal static async Task<List<string>> WaitForNvidiaAppsToClose(
+            Func<string, bool> isRunning, TimeSpan timeout, TimeSpan interval, Func<TimeSpan, Task> delay)
+        {
+            var open = FindOpenNvidiaApps(isRunning);
+            for (var waited = TimeSpan.Zero; open.Count > 0 && waited < timeout; waited += interval)
+            {
+                await delay(interval);
+                open = FindOpenNvidiaApps(isRunning);
+            }
+            return open;
+        }
+
         private static bool IsProcessRunning(string processName)
         {
             var procs = Process.GetProcessesByName(processName);
