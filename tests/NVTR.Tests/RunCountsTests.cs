@@ -82,7 +82,7 @@ public sealed class RunCountsTests : IDisposable
     [InlineData("1", "a.conf", "{ \"LogVerbosity\": 4 }")]
     [InlineData("2", "NvTelemetry.json", "{ \"verbosity\": 4 }")]
     [InlineData("2", "product-config.json", "{ \"level\": \"trace\" }")]
-    [InlineData("3", "a.nvi", "<x/>")]
+    [InlineData("3", "NvContainerUser.nvi", "<x/>")]
     [InlineData("4", @"Display.NvContainer\arguments.txt", "--log\n4\n")]
     [InlineData("7", @"Display.Driver\a.inf", "HKR,,Verbosity,,4\n")]
     [InlineData("10", "NvTelemetry.json", "{ \"u\": \"new.nvidia.com\" }")]
@@ -100,6 +100,9 @@ public sealed class RunCountsTests : IDisposable
         Write("a.conf", "{ \"LogLevel\": 0 }");
         Write("b.conf", "{ }");
         Write("strings.json", "{ \"level\": \"debug\" }");
+        // All there is without NVIDIA App.
+        Write("DisplayDriver.nvi", "<x/>");
+        Write("PhysX.nvi", "<x/>");
 
         Assert.Equal((0, 1, 0, 0), All(Run("1", "2", "3", "4", "10")));
     }

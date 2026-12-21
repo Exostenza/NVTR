@@ -283,8 +283,10 @@ namespace NvidiaTelemetryReducer
 
         // Edits every file and says how it went. When a file (or all of them, for the types where some file always
         // has it) doesn't have the setting at all, that's worth a warning: it's how a rename by NVIDIA looks from here.
+        // usuallyHasIt narrows down which files count for that second case.
         private void EditFiles(string tag, string what, IEnumerable<string> files, Func<string, string, string> edit,
-            Func<string, string, bool> isSet, Func<string, bool>? shouldHaveIt, Action<string, LogSeverity> log, string? note = null)
+            Func<string, string, bool> isSet, Func<string, bool>? shouldHaveIt, Action<string, LogSeverity> log, string? note = null,
+            Func<string, bool>? usuallyHasIt = null)
         {
             int changed = 0, already = 0, failed = 0, notThere = 0, missing = 0;
             foreach (string f in files)
@@ -302,7 +304,7 @@ namespace NvidiaTelemetryReducer
                         failed++;
                         break;
                     default:
-                        notThere++;
+                        if (usuallyHasIt?.Invoke(f) != false) notThere++;
                         if (shouldHaveIt?.Invoke(f) == true)
                         {
                             missing++;
@@ -333,7 +335,8 @@ namespace NvidiaTelemetryReducer
 
         private void RunTask3Nvi(List<string> roots, Action<string, LogSeverity> log) =>
             EditFiles("NVI", ".NVI", NvidiaPaths.EnumerateFilesSafe(roots, "*.nvi"),
-                (txt, _) => TextEdits.Nvi(txt), (txt, _) => TextEdits.NviIsSet(txt), null, log);
+                (txt, _) => TextEdits.Nvi(txt), (txt, _) => TextEdits.NviIsSet(txt), null, log,
+                usuallyHasIt: TextEdits.NviUsuallyHasIt);
 
         private void RunTask4ArgumentsTxt(List<string> roots, Action<string, LogSeverity> log) =>
             EditFiles("ARGS", "arguments.txt", NvidiaPaths.EnumerateFilesSafe(roots, "arguments.txt")
