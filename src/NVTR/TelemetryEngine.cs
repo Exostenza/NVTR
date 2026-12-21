@@ -218,12 +218,17 @@ namespace NvidiaTelemetryReducer
             return roots.ToList();
         }
 
-        private bool IsLiveSystemPath(string filePath)
+        private bool IsLiveSystemPath(string filePath) => IsLiveSystemPath(filePath, _activeScope, _activePreInstallPath);
+
+        internal static bool IsLiveSystemPath(string filePath, TargetScope scope, string preInstallPath)
         {
+            // The UI passes whatever is still in the pre-install box, even when this run doesn't use it.
+            if (scope == TargetScope.AfterInstallOnly) return true;
+
             string full = Path.GetFullPath(filePath);
-            if (!string.IsNullOrWhiteSpace(_activePreInstallPath) && Directory.Exists(_activePreInstallPath))
+            if (!string.IsNullOrWhiteSpace(preInstallPath) && Directory.Exists(preInstallPath))
             {
-                string preFull = Path.GetFullPath(_activePreInstallPath).TrimEnd('\\') + "\\";
+                string preFull = Path.GetFullPath(preInstallPath).TrimEnd('\\') + "\\";
                 if (full.StartsWith(preFull, StringComparison.OrdinalIgnoreCase))
                 {
                     return false;
