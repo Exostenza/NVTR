@@ -32,8 +32,8 @@
         <SolidColorBrush x:Key="AccentInfo" Color="#4FA3FF" />
         <SolidColorBrush x:Key="AccentInfoBg" Color="#0E2238" />
 
-        <FontFamily x:Key="UiFont">Segoe UI</FontFamily>
-        <FontFamily x:Key="MonoFont">Consolas</FontFamily>
+        <FontFamily x:Key="UiFont">Segoe UI Variable Text, Segoe UI</FontFamily>
+        <FontFamily x:Key="MonoFont">Cascadia Mono, Consolas</FontFamily>
 
         <!-- Primary CTA Button (NVIDIA Green) -->
         <Style x:Key="NvPrimaryButton" TargetType="Button">

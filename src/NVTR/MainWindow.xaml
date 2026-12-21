@@ -45,9 +45,9 @@
                             </Image.OpacityMask>
                         </Image>
                         <TextBlock Text="v0.0.6"
-                                   FontSize="9.5"
+                                   FontSize="12"
                                    FontWeight="SemiBold"
-                                   Foreground="{StaticResource TextMuted}"
+                                   Foreground="{StaticResource TextSecondary}"
                                    HorizontalAlignment="Center"
                                    Margin="0,4,0,0" />
                     </StackPanel>
@@ -287,7 +287,7 @@
 
                                 <StackPanel Margin="0,0,0,16">
                                     <TextBlock Text="•  #1 to #4: LogLevel 1-6 to 0 in NVIDIA .conf, .json and .nvi files and in Display.NvContainer\arguments.txt" FontSize="12" Foreground="{StaticResource TextSecondary}" Margin="0,2,0,2" TextWrapping="Wrap" />
-                                    <TextBlock Text="•  #6: stops the _NvGSTPlugin, _NvTopps and _DisplayDriverRAS plugins from loading (the DLLs stay)" FontSize="12" Foreground="{StaticResource TextSecondary}" Margin="0,2,0,2" TextWrapping="Wrap" />
+                                    <TextBlock Text="•  #6: stops the _NvGSTPlugin and _DisplayDriverRAS plugins from loading (the DLLs stay)" FontSize="12" Foreground="{StaticResource TextSecondary}" Margin="0,2,0,2" TextWrapping="Wrap" />
                                     <TextBlock Text="•  #9: LogLevel 0 for NvcDispCorePlugin and Watchdog in the registry" FontSize="12" Foreground="{StaticResource TextSecondary}" Margin="0,2,0,2" TextWrapping="Wrap" />
                                     <TextBlock Text="•  #10: points the telemetry endpoint in NvTelemetry.json to 0.0.0.0" FontSize="12" Foreground="{StaticResource TextSecondary}" Margin="0,2,0,2" TextWrapping="Wrap" />
                                 </StackPanel>
@@ -595,29 +595,41 @@
                                                 <TextBlock Text="POST-ONLY" FontSize="9" FontWeight="Bold" Foreground="{StaticResource AccentWarn}" />
                                             </Border>
                                         </StackPanel>
-                                        <TextBlock Text="Stops _NvGSTPlugin, _NvTopps and _DisplayDriverRAS. _NvMsgBusBroadcast.dll and NvProfileUpdaterPlugin.dll aren't touched." FontSize="12" Foreground="{StaticResource TextSecondary}" Margin="0,3,0,0" TextWrapping="Wrap" />
+                                        <TextBlock Text="Stops NVIDIA's _NvGSTPlugin and _DisplayDriverRAS telemetry plugins. Other NVIDIA plugins aren't touched." FontSize="12" Foreground="{StaticResource TextSecondary}" Margin="0,3,0,0" TextWrapping="Wrap" />
                                     </StackPanel>
                                 </DockPanel>
                                 <StackPanel x:Name="Task6ModePanel" Margin="0,12,0,2">
-                                    <TextBlock Text="ACTION MODE:" FontSize="10" FontWeight="Bold" Foreground="{StaticResource TextMuted}" Margin="0,0,0,6" />
+                                    <TextBlock Text="How" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource TextSecondary}" Margin="0,0,0,6" />
                                     <WrapPanel>
                                         <RadioButton x:Name="ModeRegRadio"
-                                                     Content="DisableLoad Registry (Both Paths)"
+                                                     Content="Stop them loading (keeps the DLLs)"
                                                      Style="{StaticResource NvChipRadio}"
                                                      GroupName="Task6Mode"
                                                      IsChecked="True"
                                                      Checked="PluginModeRadio_Checked" />
                                         <RadioButton x:Name="ModeDllRadio"
-                                                     Content="Delete Optional DLLs"
+                                                     Content="Delete the DLLs"
                                                      Style="{StaticResource NvChipRadio}"
                                                      GroupName="Task6Mode"
                                                      Checked="PluginModeRadio_Checked" />
                                         <RadioButton x:Name="ModeBothRadio"
-                                                     Content="Both (Registry + Delete DLLs)"
+                                                     Content="Both"
                                                      Style="{StaticResource NvChipRadio}"
                                                      GroupName="Task6Mode"
                                                      Checked="PluginModeRadio_Checked" />
                                     </WrapPanel>
+                                    <DockPanel Margin="0,14,0,0">
+                                        <CheckBox x:Name="StopNvToppsToggle"
+                                                  DockPanel.Dock="Right"
+                                                  Style="{StaticResource NvToggleSwitch}"
+                                                  AutomationProperties.Name="Also stop _NvTopps"
+                                                  Checked="StopNvToppsToggle_Changed"
+                                                  Unchecked="StopNvToppsToggle_Changed" />
+                                        <StackPanel Margin="0,0,16,0">
+                                            <TextBlock Text="Also stop _NvTopps" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource TextPrimary}" />
+                                            <TextBlock Text="NVIDIA App's Performance tab uses it. With it stopped, the tab shows N/A for about 10 seconds before the numbers appear." FontSize="12" Foreground="{StaticResource TextSecondary}" Margin="0,2,0,0" TextWrapping="Wrap" />
+                                        </StackPanel>
+                                    </DockPanel>
                                 </StackPanel>
                             </StackPanel>
                         </Border>
@@ -932,13 +944,31 @@ Releases up to v0.0.4 were published under the MIT License and remain available 
                 BorderThickness="0,1,0,0"
                 Padding="16,0">
             <DockPanel>
-                <TextBlock x:Name="FooterBackupText"
-                           DockPanel.Dock="Right"
-                           FontFamily="{StaticResource MonoFont}"
-                           FontSize="10"
+                <TextBlock DockPanel.Dock="Right"
+                           FontSize="11"
                            Foreground="{StaticResource TextMuted}"
                            VerticalAlignment="Center"
-                           Margin="12,0,0,0" />
+                           Margin="12,0,0,0">
+                    <Run Text="Backups:" />
+                    <Hyperlink Click="OpenBackupButton_Click"
+                               ToolTip="Open the backups folder"
+                               FontFamily="{StaticResource MonoFont}"
+                               FontSize="10">
+                        <Hyperlink.Style>
+                            <Style TargetType="Hyperlink">
+                                <Setter Property="Foreground" Value="{StaticResource TextSecondary}" />
+                                <Setter Property="TextDecorations" Value="{x:Null}" />
+                                <Style.Triggers>
+                                    <Trigger Property="IsMouseOver" Value="True">
+                                        <Setter Property="Foreground" Value="{StaticResource NvGreen}" />
+                                        <Setter Property="TextDecorations" Value="Underline" />
+                                    </Trigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Hyperlink.Style>
+                        <Run x:Name="FooterBackupPath" />
+                    </Hyperlink>
+                </TextBlock>
                 <TextBlock x:Name="StatusText"
                            Text="Ready."
                            FontSize="11"

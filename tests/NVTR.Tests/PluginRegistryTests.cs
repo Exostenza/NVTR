@@ -24,6 +24,27 @@ public sealed class PluginRegistryTests
             TelemetryEngine.EmptyKeysToRemove(Svc + @"\Parameters\Session\_NvGSTPlugin"));
     }
 
+    // NVIDIA App's Performance tab reads its live numbers through _NvTopps. With it stopped the tab shows
+    // dots, then N/A, and only fills in ~10 s later, so it's opt-in.
+    [Fact]
+    public void Nvtopps_is_left_alone_by_default()
+    {
+        Assert.Equal(new[] { "_NvGSTPlugin", "_DisplayDriverRAS" }, TelemetryEngine.PluginsToStop(stopNvTopps: false));
+    }
+
+    [Fact]
+    public void Nvtopps_is_stopped_only_when_asked()
+    {
+        Assert.Equal(new[] { "_NvGSTPlugin", "_NvTopps", "_DisplayDriverRAS" }, TelemetryEngine.PluginsToStop(stopNvTopps: true));
+    }
+
+    [Fact]
+    public void Settings_and_runs_default_to_leaving_nvtopps_alone()
+    {
+        Assert.False(new AppSettings().StopNvTopps);
+        Assert.False(new RunOptions().StopNvTopps);
+    }
+
     [Theory]
     [InlineData(Svc + @"\_NvTopps")]
     [InlineData(Svc + @"\Parameters\LocalSystem\_DisplayDriverRAS")]
