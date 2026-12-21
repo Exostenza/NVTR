@@ -192,7 +192,7 @@ namespace NvidiaTelemetryReducer
             }
             if (_activeStopNvTopps && _activeScope != TargetScope.PreInstallOnly && options.SelectedTasks.Any(t => t.Id == "6"))
             {
-                log("Heads up: with _NvTopps stopped (#6), NVIDIA App's Performance tab takes about 10 seconds to show its numbers. That's expected, it still works.", LogSeverity.Info);
+                log("Heads up: with _NvTopps stopped (#6), NVIDIA App's Automatic Tuning never finishes loading and the Performance tab takes about 10 seconds to show its numbers. If you use Automatic Tuning, you can keep _NvTopps running from #6.", LogSeverity.Info);
             }
             return summary;
         }
@@ -370,6 +370,11 @@ namespace NvidiaTelemetryReducer
             }
 
             string[] baseNames = PluginRegistry.PluginsToStop(_activeStopNvTopps);
+            if (!_activeStopNvTopps && NvToppsIsStopped())
+            {
+                log("[WARN] _NvTopps is still stopped from an earlier run. " +
+                    "To get it running again, undo all changes and then apply again.", LogSeverity.Warning);
+            }
 
             if (_activePluginMode is PluginCleanupMode.DisableLoadOnly or PluginCleanupMode.Both)
             {
@@ -415,6 +420,12 @@ namespace NvidiaTelemetryReducer
 
             return true;
         }
+
+        private bool NvToppsIsStopped() => PluginRegistry.PluginRegistryRoots.Any(root =>
+        {
+            using var key = _hive.OpenSubKey($@"{root}\_NvTopps");
+            return key?.GetValue("DisableLoad") is 1;
+        });
 
         private bool RunTask7InfPatch(Action<string, LogSeverity> log)
         {

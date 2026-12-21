@@ -27,7 +27,6 @@
         <SolidColorBrush x:Key="AccentWarnPressed" Color="#C48609" />
         <SolidColorBrush x:Key="AccentWarnBg" Color="#2B2108" />
         <SolidColorBrush x:Key="AccentDanger" Color="#E52020" />
-        <SolidColorBrush x:Key="AccentDangerSoft" Color="#2A1212" />
         <SolidColorBrush x:Key="AccentDangerText" Color="#FF7A7A" />
         <SolidColorBrush x:Key="AccentInfo" Color="#4FA3FF" />
         <SolidColorBrush x:Key="AccentInfoBg" Color="#0E2238" />
@@ -134,45 +133,6 @@
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
                                 <Setter TargetName="Root" Property="Background" Value="#1A1A1A" />
-                            </Trigger>
-                            <Trigger Property="IsEnabled" Value="False">
-                                <Setter TargetName="Root" Property="Opacity" Value="0.4" />
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-
-        <!-- Danger-Tinted Action Button (Undo All Changes) -->
-        <Style x:Key="NvDangerSecondaryButton" TargetType="Button">
-            <Setter Property="Background" Value="{StaticResource AccentDangerSoft}" />
-            <Setter Property="Foreground" Value="{StaticResource AccentDangerText}" />
-            <Setter Property="BorderBrush" Value="#8F2D2D" />
-            <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="FontFamily" Value="{StaticResource UiFont}" />
-            <Setter Property="FontSize" Value="12" />
-            <Setter Property="FontWeight" Value="SemiBold" />
-            <Setter Property="Padding" Value="13,7" />
-            <Setter Property="Cursor" Value="Hand" />
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="Button">
-                        <Border x:Name="Root"
-                                Background="{TemplateBinding Background}"
-                                BorderBrush="{TemplateBinding BorderBrush}"
-                                BorderThickness="{TemplateBinding BorderThickness}"
-                                CornerRadius="2"
-                                Padding="{TemplateBinding Padding}">
-                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Root" Property="Background" Value="#3D1717" />
-                                <Setter TargetName="Root" Property="BorderBrush" Value="#C44141" />
-                            </Trigger>
-                            <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="Root" Property="Background" Value="#240F0F" />
                             </Trigger>
                             <Trigger Property="IsEnabled" Value="False">
                                 <Setter TargetName="Root" Property="Opacity" Value="0.4" />

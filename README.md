@@ -15,6 +15,9 @@
   A driver or NVIDIA App update puts these files back, so run it again
   after updating either.
 
+- To go back, click "Undo All Changes" on Basic Mode or Tasks. The Activity Log
+  shows what it restored.
+
 ## 2. Target scopes (Tasks tab)
 
 - **After-Install Only (Live System):** Patches installed NVIDIA files/registry.
@@ -44,10 +47,13 @@
   Removes `Plugins\aiuser\McpServerPlugin.dll` and `McpServer\NvAppMcpServer.exe`
   (backed up before deletion).
 - **#6 Optional Driver Telemetry Plugins** (Default: ON — DisableLoad mode)
-  Targets `_NvGSTPlugin`, `_NvTopps` and `_DisplayDriverRAS`. With `_NvTopps`
-  stopped, NVIDIA App's Performance tab takes about 10 seconds to show numbers
-  (it still works); you can keep `_NvTopps` running from #6. Leaves
+  Targets `_NvGSTPlugin`, `_NvTopps` and `_DisplayDriverRAS`. Leaves
   `_NvMsgBusBroadcast.dll` and `NvProfileUpdaterPlugin.dll` intact.
+  With `_NvTopps` stopped, NVIDIA App's Automatic Tuning never finishes loading
+  and the Performance tab takes about 10 seconds to show its numbers (based on
+  Brian's tests with an RTX 3070 and driver 621.47). If you use Automatic
+  Tuning, undo all changes, turn off "Stop _NvTopps too" in #6 and run the
+  tasks again from the Tasks page.
   Modes: stop them loading (default, reversible, no DLL deletion),
   delete the DLLs, or both.
 - **#9 Post-Install Registry LogLevel** (Default: ON)

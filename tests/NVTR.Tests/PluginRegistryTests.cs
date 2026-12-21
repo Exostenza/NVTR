@@ -24,8 +24,8 @@ public sealed class PluginRegistryTests
             PluginRegistry.EmptyKeysToRemove(Svc + @"\Parameters\Session\_NvGSTPlugin"));
     }
 
-    // _NvTopps is in the guide, so it's stopped by default. The only side effect found: NVIDIA App's
-    // Performance tab shows dots, then N/A, and fills in ~10 s later. Users can keep it running.
+    // _NvTopps is in the guide, so it's stopped by default. Automatic Tuning in NVIDIA App doesn't load without it
+    // and the Performance tab is slow to fill in, so users can keep it running.
     [Fact]
     public void Nvtopps_is_stopped_by_default()
     {

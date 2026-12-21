@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.9.0] - Unreleased
+
+### Known issues
+
+- NVIDIA App's Automatic Tuning doesn't load with `_NvTopps` stopped (#6, the default). To use it, undo all changes, turn off "Stop _NvTopps too" in #6 and run the tasks again. Based on Brian's tests with an RTX 3070 and driver 621.47.
+
+### Changed
+
+- Undo is now called "Undo All Changes" and it's on the Basic Mode and Tasks pages, next to the buttons that apply. It used to be in the Activity Log, where it was easy to miss.
+
 ## [0.0.6.1] - 2026-12-21
 
 ### Changed

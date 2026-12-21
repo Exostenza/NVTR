@@ -377,6 +377,7 @@ namespace NvidiaTelemetryReducer
             AboutView.Visibility = onAbout ? Visibility.Visible : Visibility.Collapsed;
 
             RunButton.Visibility = onBasic ? Visibility.Collapsed : Visibility.Visible;
+            UndoAllTasksButton.Visibility = onTasks ? Visibility.Visible : Visibility.Collapsed;
 
             if (onBasic) PageTitleText.Text = "Basic Mode";
             else if (onTasks) PageTitleText.Text = "Tasks";
@@ -677,8 +678,11 @@ namespace NvidiaTelemetryReducer
             {
                 AppendLog($"[WARN] Couldn't read the change ledger: {ex.Message}", LogSeverity.Warning);
             }
-            UndoAllButton.Content = $"Undo All Tracked Changes ({pending})";
-            UndoAllButton.IsEnabled = !_isBusy && pending > 0;
+            foreach (var button in new[] { UndoAllBasicButton, UndoAllTasksButton })
+            {
+                button.Content = $"Undo All Changes ({pending})";
+                button.IsEnabled = !_isBusy && pending > 0;
+            }
         }
 
         private void AppendLog(string message, LogSeverity severity)
@@ -940,7 +944,7 @@ namespace NvidiaTelemetryReducer
                 $"Undo {pending} tracked change(s)?\n\n" +
                 "Files and registry values go back to how they were before NVTR changed them, newest first. " +
                 "Anything that changed since NVTR wrote it (a new driver, a manual edit) is skipped, not overwritten.",
-                "Undo All Tracked Changes",
+                "Undo All Changes",
                 MessageBoxButton.YesNo,
                 MessageBoxImage.Warning);
             if (confirm != MessageBoxResult.Yes) return;

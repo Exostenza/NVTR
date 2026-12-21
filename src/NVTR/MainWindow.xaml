@@ -200,6 +200,13 @@
                                     Style="{StaticResource NvSecondaryButton}"
                                     Click="RestartServicesButton_Click"
                                     Margin="0,0,10,0" />
+                            <Button x:Name="UndoAllTasksButton"
+                                    Content="Undo All Changes (0)"
+                                    ToolTip="Puts back every change NVTR recorded in changes.json, newest first. Anything that changed since NVTR wrote it (new driver, manual edit) is skipped, not overwritten."
+                                    Style="{StaticResource NvSecondaryButton}"
+                                    Click="UndoAllButton_Click"
+                                    Margin="0,0,10,0"
+                                    Visibility="Collapsed" />
                             <Button x:Name="RunButton"
                                     Content="RUN SELECTED"
                                     Style="{StaticResource NvPrimaryButton}"
@@ -287,7 +294,7 @@
 
                                 <StackPanel Margin="0,0,0,16">
                                     <TextBlock Text="•  #1 to #4: LogLevel 1-6 to 0 in NVIDIA .conf, .json and .nvi files and in Display.NvContainer\arguments.txt" FontSize="12" Foreground="{StaticResource TextSecondary}" Margin="0,2,0,2" TextWrapping="Wrap" />
-                                    <TextBlock Text="•  #6: stops the _NvGSTPlugin, _NvTopps and _DisplayDriverRAS plugins from loading (the DLLs stay). NVIDIA App's Performance tab then takes about 10 seconds to show numbers" FontSize="12" Foreground="{StaticResource TextSecondary}" Margin="0,2,0,2" TextWrapping="Wrap" />
+                                    <TextBlock Text="•  #6: stops the _NvGSTPlugin, _NvTopps and _DisplayDriverRAS plugins from loading (the DLLs stay). NVIDIA App's Automatic Tuning then never finishes loading; if you use it, keep _NvTopps running from Tasks" FontSize="12" Foreground="{StaticResource TextSecondary}" Margin="0,2,0,2" TextWrapping="Wrap" />
                                     <TextBlock Text="•  #9: LogLevel 0 for NvcDispCorePlugin and Watchdog in the registry" FontSize="12" Foreground="{StaticResource TextSecondary}" Margin="0,2,0,2" TextWrapping="Wrap" />
                                     <TextBlock Text="•  #10: points the telemetry endpoint in NvTelemetry.json to 0.0.0.0" FontSize="12" Foreground="{StaticResource TextSecondary}" Margin="0,2,0,2" TextWrapping="Wrap" />
                                 </StackPanel>
@@ -297,6 +304,12 @@
                                             Content="ENABLE BASIC SETTINGS"
                                             Style="{StaticResource NvPrimaryButton}"
                                             Click="BasicEnableButton_Click"
+                                            Margin="0,0,10,0" />
+                                    <Button x:Name="UndoAllBasicButton"
+                                            Content="Undo All Changes (0)"
+                                            ToolTip="Puts back every change NVTR recorded in changes.json, newest first. Anything that changed since NVTR wrote it (new driver, manual edit) is skipped, not overwritten."
+                                            Style="{StaticResource NvSecondaryButton}"
+                                            Click="UndoAllButton_Click"
                                             Margin="0,0,10,0" />
                                     <Button Content="Customize in Tasks"
                                             Style="{StaticResource NvSecondaryButton}"
@@ -321,7 +334,7 @@
                                 BorderThickness="1"
                                 CornerRadius="2"
                                 Padding="16,12">
-                            <TextBlock Text="Everything NVTR changes is backed up first and can be undone from the Activity Log. The NVIDIA services are stopped while files change and started again after. Needs admin rights; files in DriverStore are written with TrustedInstaller rights. A driver or NVIDIA App update puts these files back, so run NVTR again after updating either."
+                            <TextBlock Text="Everything NVTR changes is backed up first, and Undo All Changes puts it back. The NVIDIA services are stopped while files change and started again after. Needs admin rights; files in DriverStore are written with TrustedInstaller rights. A driver or NVIDIA App update puts these files back, so run NVTR again after updating either."
                                        FontSize="12"
                                        Foreground="{StaticResource AccentWarn}"
                                        TextWrapping="Wrap" />
@@ -627,7 +640,7 @@
                                                   Unchecked="StopNvToppsToggle_Changed" />
                                         <StackPanel Margin="0,0,16,0">
                                             <TextBlock Text="Stop _NvTopps too" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource TextPrimary}" />
-                                            <TextBlock Text="On by default, like m_w_h's guide. NVIDIA App's Performance tab then shows N/A for about 10 seconds before the numbers appear; it still works. Turn this off if that bothers you." FontSize="12" Foreground="{StaticResource TextSecondary}" Margin="0,2,0,0" TextWrapping="Wrap" />
+                                            <TextBlock Text="On by default, like m_w_h's guide. NVIDIA App's Automatic Tuning then never finishes loading, and the Performance tab takes about 10 seconds to show its numbers (based on Brian's tests with an RTX 3070 and driver 621.47). If you use Automatic Tuning, undo all changes, turn this off and run the tasks again." FontSize="12" Foreground="{StaticResource TextSecondary}" Margin="0,2,0,0" TextWrapping="Wrap" />
                                         </StackPanel>
                                     </DockPanel>
                                 </StackPanel>
@@ -809,12 +822,6 @@
                     <!-- Row 0: Header & Log Actions -->
                     <DockPanel Grid.Row="0" Margin="0,0,0,10">
                         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-                            <Button x:Name="UndoAllButton"
-                                    Content="Undo All Tracked Changes (0)"
-                                    ToolTip="Puts back every change NVTR recorded in changes.json, newest first. Anything that changed since NVTR wrote it (new driver, manual edit) is skipped, not overwritten."
-                                    Style="{StaticResource NvDangerSecondaryButton}"
-                                    Click="UndoAllButton_Click"
-                                    Margin="0,0,16,0" />
                             <Button Content="Open Log File" Style="{StaticResource NvSecondaryButton}" Click="OpenLogFileButton_Click" Margin="0,0,8,0" />
                             <Button Content="Open AppData" Style="{StaticResource NvSecondaryButton}" Click="OpenAppDataButton_Click" Margin="0,0,8,0" />
                             <Button Content="Report Issue" Style="{StaticResource NvSecondaryButton}" Click="ReportIssueButton_Click" Margin="0,0,8,0" />
