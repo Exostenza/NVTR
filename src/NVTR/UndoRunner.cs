@@ -76,6 +76,91 @@ namespace NvidiaTelemetryReducer
             return summary;
         }
 
+        // Goes through the same steps as undo, newest first, but only looks. Something NVTR changed twice has to be
+        // seen the way the newer entry's undo would leave it, so that's kept here instead of read again.
+        public HistoryReport CheckEntries()
+        {
+            var targets = _undoTargets();
+            var files = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
+            var values = new Dictionary<string, (string? Kind, string? Data)>(StringComparer.OrdinalIgnoreCase);
+            var items = new List<HistoryItem>();
+
+            foreach (var entry in _ledger.Load().Changes.Where(c => !c.Reverted).OrderByDescending(c => c.Sequence))
+            {
+                try
+                {
+                    items.Add(entry.Kind switch
+                    {
+                        ChangeKind.FileModified or ChangeKind.FileDeleted => CheckFile(entry, targets, files),
+                        ChangeKind.RegistryValueSet => CheckRegistry(entry, targets, values),
+                        _ => new HistoryItem(entry, HistoryState.Problem, "unknown change kind")
+                    });
+                }
+                catch (Exception ex)
+                {
+                    items.Add(new HistoryItem(entry, HistoryState.Problem, ex.Message));
+                }
+            }
+            return new HistoryReport(items);
+        }
+
+        private static HistoryItem CheckFile(TrackedChange entry, UndoTargets targets, Dictionary<string, string?> files)
+        {
+            string target = entry.TargetPath ?? "";
+            string backup = entry.BackupPath ?? "";
+            if (target.Length == 0 || backup.Length == 0) return new HistoryItem(entry, HistoryState.Problem, "the record is incomplete");
+
+            if (!files.TryGetValue(target, out string? hash)) hash = File.Exists(target) ? Hashing.Sha256File(target) : null;
+
+            var action = UndoPlanner.ForFile(entry, File.Exists(backup), hash);
+            if (action == UndoAction.FailMissingBackup) return new HistoryItem(entry, HistoryState.Problem, "the backup is missing");
+            if (action != UndoAction.Restore) return NothingToUndo(entry, action);
+
+            string? why = UndoPlanner.WhyRefused(entry, targets) ?? UndoPlanner.WhyFinalTargetRefused(entry, targets, PathResolver.FinalPath);
+            if (why == null && !string.Equals(Hashing.Sha256File(backup), entry.OriginalSha256, StringComparison.OrdinalIgnoreCase))
+            {
+                why = "the backup is damaged";
+            }
+            if (why != null) return new HistoryItem(entry, HistoryState.Problem, why);
+
+            files[target] = entry.OriginalSha256;
+            return new HistoryItem(entry, HistoryState.CanUndo);
+        }
+
+        private HistoryItem CheckRegistry(TrackedChange entry, UndoTargets targets, Dictionary<string, (string? Kind, string? Data)> values)
+        {
+            string subKeyPath = entry.RegistrySubKey ?? "";
+            string valueName = entry.RegistryValueName ?? "";
+            if (subKeyPath.Length == 0 || valueName.Length == 0) return new HistoryItem(entry, HistoryState.Problem, "the record is incomplete");
+
+            string id = subKeyPath + "\\" + valueName;
+            if (!values.TryGetValue(id, out var current)) current = ReadRegistry(subKeyPath, valueName);
+
+            var action = UndoPlanner.ForRegistry(entry, current.Kind, current.Data);
+            if (action != UndoAction.Restore) return NothingToUndo(entry, action);
+            if (UndoPlanner.WhyRefused(entry, targets) is { } why) return new HistoryItem(entry, HistoryState.Problem, why);
+
+            if (entry.ValueExistedBefore)
+            {
+                // Throws if the old value can't be read back, same as undo would.
+                RegistryValues.Deserialize(entry.PreviousValueData!, Enum.Parse<RegistryValueKind>(entry.PreviousValueKind!, ignoreCase: true));
+            }
+            values[id] = entry.ValueExistedBefore ? (entry.PreviousValueKind, entry.PreviousValueData) : (null, null);
+            return new HistoryItem(entry, HistoryState.CanUndo);
+        }
+
+        private static HistoryItem NothingToUndo(TrackedChange entry, UndoAction action) =>
+            new(entry, action == UndoAction.AlreadyOriginal ? HistoryState.AlreadyOriginal : HistoryState.ChangedSince);
+
+        private (string? Kind, string? Data) ReadRegistry(string subKeyPath, string valueName)
+        {
+            using var key = _hive.OpenSubKey(subKeyPath, writable: false);
+            object? value = key?.GetValue(valueName, null, RegistryValueOptions.DoNotExpandEnvironmentNames);
+            if (value == null) return (null, null);
+            var kind = key!.GetValueKind(valueName);
+            return (kind.ToString(), RegistryValues.Serialize(value, kind));
+        }
+
         private void UndoFileEntry(TrackedChange entry, UndoTargets targets, UndoSummary summary, Action<string, LogSeverity> log)
         {
             string target = entry.TargetPath ?? "";
@@ -212,19 +297,7 @@ namespace NvidiaTelemetryReducer
                 return;
             }
 
-            string? currentKind = null;
-            string? currentData = null;
-            using (var key = _hive.OpenSubKey(subKeyPath, writable: false))
-            {
-                object? value = key?.GetValue(valueName, null, RegistryValueOptions.DoNotExpandEnvironmentNames);
-                if (value != null)
-                {
-                    var kind = key!.GetValueKind(valueName);
-                    currentKind = kind.ToString();
-                    currentData = RegistryValues.Serialize(value, kind);
-                }
-            }
-
+            var (currentKind, currentData) = ReadRegistry(subKeyPath, valueName);
             string where = $@"HKLM\{subKeyPath}\{valueName}";
             switch (UndoPlanner.ForRegistry(entry, currentKind, currentData))
             {

@@ -265,6 +265,8 @@ namespace NvidiaTelemetryReducer
             return summary;
         }
 
+        public HistoryReport CheckHistory() => _undo.CheckEntries();
+
         internal UndoSummary UndoEntries(Action<string, LogSeverity> log) => _undo.UndoEntries(log);
 
         internal void RunTask1Conf(List<string> roots, Action<string, LogSeverity> log)
