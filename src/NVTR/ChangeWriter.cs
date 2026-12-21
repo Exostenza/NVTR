@@ -18,7 +18,7 @@ namespace NvidiaTelemetryReducer
         private readonly Func<Action<string, LogSeverity>, ITrustedInstallerScope> _enterTrustedInstaller;
         private readonly Func<string, bool> _isDriverStorePath;
         private readonly Func<bool> _isAdmin;
-        private readonly Func<string, bool> _isPathUnderAfterInstall;
+        private readonly Func<string, bool> _isLiveSystemPath;
         private readonly RegistryKey _hive;
 
         public ChangeWriter(
@@ -27,7 +27,7 @@ namespace NvidiaTelemetryReducer
             LedgerStore ledger,
             Func<Action<string, LogSeverity>, ITrustedInstallerScope> enterTrustedInstaller,
             Func<string, bool> isDriverStorePath,
-            Func<string, bool> isPathUnderAfterInstall,
+            Func<string, bool> isLiveSystemPath,
             Func<bool> isAdmin,
             RegistryKey hive)
         {
@@ -36,7 +36,7 @@ namespace NvidiaTelemetryReducer
             _ledger = ledger;
             _enterTrustedInstaller = enterTrustedInstaller;
             _isDriverStorePath = isDriverStorePath;
-            _isPathUnderAfterInstall = isPathUnderAfterInstall;
+            _isLiveSystemPath = isLiveSystemPath;
             _isAdmin = isAdmin;
             _hive = hive;
         }
@@ -86,16 +86,16 @@ namespace NvidiaTelemetryReducer
             return candidate;
         }
 
-        private void BackupRegistryKey(string hkLmSubKey)
+        private void BackupRegistryKey(string subKeyPath)
         {
-            string normalized = hkLmSubKey.TrimStart('\\');
+            string normalized = subKeyPath.TrimStart('\\');
             if (normalized.StartsWith(@"HKEY_LOCAL_MACHINE\", StringComparison.OrdinalIgnoreCase))
             {
                 normalized = normalized[@"HKEY_LOCAL_MACHINE\".Length..];
             }
 
-            using var testKey = _hive.OpenSubKey(normalized);
-            if (testKey == null) return;
+            using var existingKey = _hive.OpenSubKey(normalized);
+            if (existingKey == null) return;
 
             string regDir = Path.Combine(_sessionBackup, "reg");
             Directory.CreateDirectory(regDir);
@@ -196,7 +196,7 @@ namespace NvidiaTelemetryReducer
 
         private void RecordFileChange(ChangeKind kind, string path, string backupPath, string origHash, FileAttributes origAttrs)
         {
-            bool isLive = _isPathUnderAfterInstall(path);
+            bool isLive = _isLiveSystemPath(path);
             if (isLive)
             {
                 LiveSystemModified = true;
@@ -228,7 +228,7 @@ namespace NvidiaTelemetryReducer
             }
         }
 
-        public bool TryDeleteFileWithRetry(string path, Action<string, LogSeverity> log)
+        public bool TryDeleteFile(string path, Action<string, LogSeverity> log)
         {
             try
             {

@@ -19,7 +19,7 @@ namespace NvidiaTelemetryReducer
 
         // Task 2
         private static readonly Regex LogSizeLimitLine = new(
-            @"^(?<indent>[ \t]*)""logSizeLimit""\s*:\s*(?<val>\d+)(?<comma>[ \t]*,)?(?<tailComment>[ \t]*)(?<nl>\r?\n)",
+            @"^(?<indent>[ \t]*)""logSizeLimit""\s*:\s*(?<val>\d+)(?<comma>[ \t]*,)?(?<trailing>[ \t]*)(?<nl>\r?\n)",
             RegexOptions.Multiline);
 
         public static string Json(string txt, string path)

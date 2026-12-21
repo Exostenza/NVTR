@@ -107,7 +107,7 @@ namespace NvidiaTelemetryReducer
 
             // Only checked here, right before writing: an old entry for a driver package that's gone is a normal
             // skip above, not a forged ledger.
-            if (Refused(entry, targets, summary, log)) return;
+            if (RefuseIfUntrusted(entry, targets, summary, log)) return;
 
             // Links on the way are fine (OneDrive, a junction to another drive); where the write really lands is what counts.
             string? whyFinal = UndoPlanner.WhyFinalTargetRefused(entry, targets, PathResolver.FinalPath);
@@ -161,7 +161,7 @@ namespace NvidiaTelemetryReducer
             log($"[UNDO] #{entry.Sequence} restored '{target}' (session {entry.SessionId}).", LogSeverity.Success);
         }
 
-        private static bool Refused(TrackedChange entry, UndoTargets targets, UndoSummary summary, Action<string, LogSeverity> log)
+        private static bool RefuseIfUntrusted(TrackedChange entry, UndoTargets targets, UndoSummary summary, Action<string, LogSeverity> log)
         {
             string? why = UndoPlanner.WhyRefused(entry, targets);
             if (why == null) return false;
@@ -236,7 +236,7 @@ namespace NvidiaTelemetryReducer
                     return;
             }
 
-            if (Refused(entry, targets, summary, log)) return;
+            if (RefuseIfUntrusted(entry, targets, summary, log)) return;
 
             using (var key = _hive.OpenSubKey(subKeyPath, writable: true))
             {

@@ -51,7 +51,7 @@ namespace NvidiaTelemetryReducer
             _hive = hive ?? Registry.LocalMachine;
             var enterTi = enterTrustedInstaller ?? TrustedInstallerScope.TryEnter;
             Writer = new ChangeWriter(SessionId, SessionBackup, Ledger, enterTi,
-                IsDriverStorePath, IsPathUnderAfterInstall, isAdmin ?? Elevation.IsAdmin, _hive);
+                IsDriverStorePath, IsLiveSystemPath, isAdmin ?? Elevation.IsAdmin, _hive);
             _undo = new UndoRunner(Ledger, enterTi, _undoTargets, IsDriverStorePath, _hive);
         }
 
@@ -218,7 +218,7 @@ namespace NvidiaTelemetryReducer
             return roots.ToList();
         }
 
-        private bool IsPathUnderAfterInstall(string filePath)
+        private bool IsLiveSystemPath(string filePath)
         {
             string full = Path.GetFullPath(filePath);
             if (!string.IsNullOrWhiteSpace(_activePreInstallPath) && Directory.Exists(_activePreInstallPath))
@@ -330,7 +330,7 @@ namespace NvidiaTelemetryReducer
             foreach (string f in NvidiaPaths.EnumerateFilesSafe(postRoots, "McpServerPlugin.dll"))
             {
                 string parent = Path.GetDirectoryName(f) ?? "";
-                if (parent.EndsWith(@"Plugins\aiuser", StringComparison.OrdinalIgnoreCase) && Writer.TryDeleteFileWithRetry(f, log))
+                if (parent.EndsWith(@"Plugins\aiuser", StringComparison.OrdinalIgnoreCase) && Writer.TryDeleteFile(f, log))
                 {
                     removed++;
                     log($"[MCP] Removed: {f}", LogSeverity.Success);
@@ -340,7 +340,7 @@ namespace NvidiaTelemetryReducer
             foreach (string f in NvidiaPaths.EnumerateFilesSafe(postRoots, "NvAppMcpServer.exe"))
             {
                 string parent = Path.GetDirectoryName(f) ?? "";
-                if (parent.EndsWith(@"\McpServer", StringComparison.OrdinalIgnoreCase) && Writer.TryDeleteFileWithRetry(f, log))
+                if (parent.EndsWith(@"\McpServer", StringComparison.OrdinalIgnoreCase) && Writer.TryDeleteFile(f, log))
                 {
                     removed++;
                     log($"[MCP] Removed: {f}", LogSeverity.Success);
@@ -393,7 +393,7 @@ namespace NvidiaTelemetryReducer
                 {
                     foreach (string f in NvidiaPaths.EnumerateFilesSafe(postRoots, $"{name}.dll"))
                     {
-                        if (Writer.TryDeleteFileWithRetry(f, log))
+                        if (Writer.TryDeleteFile(f, log))
                         {
                             deleted++;
                             log($"[DLL] Removed: {f}", LogSeverity.Success);

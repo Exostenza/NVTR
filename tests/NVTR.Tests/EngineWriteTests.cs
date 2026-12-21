@@ -51,7 +51,7 @@ public sealed class EngineWriteTests : IDisposable
         string dll = _tmp.WriteFile(@"nvidia\_nvtopps.dll", "MZ");
         File.SetAttributes(dll, FileAttributes.Hidden);
 
-        Assert.True(NewEngine().Writer.TryDeleteFileWithRetry(dll, Log));
+        Assert.True(NewEngine().Writer.TryDeleteFile(dll, Log));
 
         Assert.False(File.Exists(dll));
         var entry = Assert.Single(_ledger.Load().Changes);
@@ -69,7 +69,7 @@ public sealed class EngineWriteTests : IDisposable
         string dll = _tmp.WriteFile(@"nvidia\_nvtopps.dll", "MZ");
         using (File.Open(dll, FileMode.Open, FileAccess.Read, FileShare.Read))
         {
-            Assert.False(NewEngine().Writer.TryDeleteFileWithRetry(dll, Log));
+            Assert.False(NewEngine().Writer.TryDeleteFile(dll, Log));
         }
 
         Assert.True(File.Exists(dll));
@@ -84,7 +84,7 @@ public sealed class EngineWriteTests : IDisposable
     {
         string file = _tmp.WriteFile(@"DriverStore\FileRepository\nv_x\a.conf", "{ \"LogLevel\": 4 }");
 
-        if (delete) NewEngine().Writer.TryDeleteFileWithRetry(file, Log);
+        if (delete) NewEngine().Writer.TryDeleteFile(file, Log);
         else NewEngine().RunTask1Conf(new List<string> { Store }, Log);
 
         Assert.Equal(new[] { "enter: backup True, ledger 0", "exit: backup True, ledger 0" }, _events);
@@ -97,7 +97,7 @@ public sealed class EngineWriteTests : IDisposable
         _revertFails = true;
         string file = _tmp.WriteFile(@"DriverStore\FileRepository\nv_x\a.dll", "MZ");
 
-        Assert.Throws<TrustedInstallerRevertException>(() => NewEngine().Writer.TryDeleteFileWithRetry(file, Log));
+        Assert.Throws<TrustedInstallerRevertException>(() => NewEngine().Writer.TryDeleteFile(file, Log));
 
         Assert.Equal(ChangeKind.FileDeleted, Assert.Single(_ledger.Load().Changes).Kind);
     }
