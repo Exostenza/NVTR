@@ -940,7 +940,8 @@ Releases up to v0.0.4 were published under the MIT License and remain available 
                     <Run Text="Backups:" />
                     <Hyperlink Click="OpenBackupButton_Click"
                                ToolTip="Open the backups folder"
-                               FontFamily="{StaticResource MonoFont}">
+                               FontFamily="{StaticResource MonoFont}"
+                               FontSize="10">
                         <Hyperlink.Style>
                             <Style TargetType="Hyperlink">
                                 <Setter Property="Foreground" Value="{StaticResource TextSecondary}" />
