@@ -595,7 +595,7 @@
                                                 <TextBlock Text="POST-ONLY" FontSize="9" FontWeight="Bold" Foreground="{StaticResource AccentWarn}" />
                                             </Border>
                                         </StackPanel>
-                                        <TextBlock Text="Stops NVIDIA's _NvGSTPlugin and _DisplayDriverRAS telemetry plugins. _NvMsgBusBroadcast.dll and NvProfileUpdaterPlugin.dll aren't touched." FontSize="12" Foreground="{StaticResource TextSecondary}" Margin="0,3,0,0" TextWrapping="Wrap" />
+                                        <TextBlock Text="Stops NVIDIA's _NvGSTPlugin and _DisplayDriverRAS telemetry plugins. Other NVIDIA plugins aren't touched." FontSize="12" Foreground="{StaticResource TextSecondary}" Margin="0,3,0,0" TextWrapping="Wrap" />
                                     </StackPanel>
                                 </DockPanel>
                                 <StackPanel x:Name="Task6ModePanel" Margin="0,12,0,2">
