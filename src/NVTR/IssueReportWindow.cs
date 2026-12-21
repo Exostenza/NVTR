@@ -205,7 +205,10 @@ namespace NvidiaTelemetryReducer
             Padding = new Thickness(8)
         };
 
-        private string GenerateReport() => _engine.BuildIssueReport(
+        private string GenerateReport() => IssueReport.BuildIssueReport(
+            _engine.Tasks,
+            _engine.SessionId,
+            _engine.SessionBackup,
             _activeScope,
             _preInstallPath,
             _activePluginMode,

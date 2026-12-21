@@ -35,7 +35,7 @@ namespace NvidiaTelemetryReducer
             AppDomain.CurrentDomain.UnhandledException += OnCurrentDomainUnhandledException;
             TaskScheduler.UnobservedTaskException += OnUnobservedTaskException;
 
-            string? ledgerSetAside = TelemetryEngine.LogSessionStartupDiagnostics();
+            string? ledgerSetAside = StartupDiagnostics.LogSessionStartupDiagnostics();
 
             string? initialPath = (e.Args.Length > 0 && Directory.Exists(e.Args[0]))
                 ? Path.GetFullPath(e.Args[0])

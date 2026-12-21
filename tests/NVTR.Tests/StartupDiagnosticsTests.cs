@@ -17,7 +17,7 @@ public sealed class StartupDiagnosticsTests : IDisposable
         ledger.Append(new TrackedChange { SessionId = "s1" });
         ledger.MarkReverted(1, "done");
 
-        var lines = TelemetryEngine.BuildStartupDiagnostics(_tmp.Path, ledger);
+        var lines = StartupDiagnostics.BuildStartupDiagnostics(_tmp.Path, ledger);
 
         Assert.Contains(lines, l => l.Contains(AppInfo.AppVersion));
         Assert.Contains(lines, l => l.StartsWith("OS: ", StringComparison.Ordinal) && l.Contains("Runtime: "));
@@ -32,9 +32,9 @@ public sealed class StartupDiagnosticsTests : IDisposable
         string path = _tmp.WriteFile("changes.json", "{ not json");
         var ledger = new LedgerStore(path);
 
-        var lines = TelemetryEngine.BuildStartupDiagnostics(_tmp.Path, ledger);
+        var lines = StartupDiagnostics.BuildStartupDiagnostics(_tmp.Path, ledger);
 
-        string expected = TelemetryEngine.FormatLedgerSetAsideWarning(
+        string expected = StartupDiagnostics.FormatLedgerSetAsideWarning(
             ledger.LastSetAside!, System.IO.Path.Combine(_tmp.Path, "backups"));
         Assert.Contains("[WARN] " + expected, lines);
         Assert.Contains("changes.json couldn't be read, kept as", expected);
@@ -47,7 +47,7 @@ public sealed class StartupDiagnosticsTests : IDisposable
         var ledger = new LedgerStore(_tmp.Combine("changes.json"));
         ledger.Append(new TrackedChange { SessionId = "s1" });
 
-        var lines = TelemetryEngine.BuildStartupDiagnostics(_tmp.Path, ledger);
+        var lines = StartupDiagnostics.BuildStartupDiagnostics(_tmp.Path, ledger);
 
         Assert.DoesNotContain(lines, l => l.StartsWith("[WARN]", StringComparison.Ordinal));
     }
@@ -58,7 +58,7 @@ public sealed class StartupDiagnosticsTests : IDisposable
         string path = _tmp.WriteFile("changes.json", "{}");
         using var locked = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None);
 
-        var lines = TelemetryEngine.BuildStartupDiagnostics(_tmp.Path, new LedgerStore(path));
+        var lines = StartupDiagnostics.BuildStartupDiagnostics(_tmp.Path, new LedgerStore(path));
 
         Assert.Contains(lines, l => l.StartsWith("Ledger: (couldn't read", StringComparison.Ordinal));
     }
@@ -70,7 +70,7 @@ public sealed class StartupDiagnosticsTests : IDisposable
     [InlineData("Windows 11 Pro", "26100", "Windows 11 Pro")]
     [InlineData("Windows 10 Pro", "not a number", "Windows 10 Pro")]
     public void Product_name_says_11_on_11(string product, string build, string expected) =>
-        Assert.Equal(expected, TelemetryEngine.FixWindowsProductName(product, build));
+        Assert.Equal(expected, SystemInfo.FixWindowsProductName(product, build));
 
     [Fact]
     public void App_version_matches_assembly_version()

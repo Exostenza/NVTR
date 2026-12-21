@@ -165,11 +165,11 @@ namespace NvidiaTelemetryReducer
             string? message = null;
             if (aside != null)
             {
-                message = TelemetryEngine.FormatLedgerSetAsideWarning(aside, DataPaths.BackupRoot);
+                message = StartupDiagnostics.FormatLedgerSetAsideWarning(aside, DataPaths.BackupRoot);
             }
             else if (_engine.Ledger.LastSetAside is { } late)
             {
-                message = TelemetryEngine.FormatLedgerSetAsideWarning(late, DataPaths.BackupRoot);
+                message = StartupDiagnostics.FormatLedgerSetAsideWarning(late, DataPaths.BackupRoot);
                 AppendLog("[WARN] " + message, LogSeverity.Warning);
             }
             if (message == null) return;
