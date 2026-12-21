@@ -13,7 +13,7 @@ public sealed class PluginRegistryTests
     {
         Assert.Equal(
             new[] { Svc, Svc + @"\Parameters\LocalSystem", Svc + @"\Parameters\Session" },
-            TelemetryEngine.PluginRegistryRoots);
+            PluginRegistry.PluginRegistryRoots);
     }
 
     [Fact]
@@ -21,7 +21,7 @@ public sealed class PluginRegistryTests
     {
         Assert.Equal(
             new[] { Svc + @"\Parameters\Session\_NvGSTPlugin", Svc + @"\Parameters\Session" },
-            TelemetryEngine.EmptyKeysToRemove(Svc + @"\Parameters\Session\_NvGSTPlugin"));
+            PluginRegistry.EmptyKeysToRemove(Svc + @"\Parameters\Session\_NvGSTPlugin"));
     }
 
     // _NvTopps is in the guide, so it's stopped by default. The only side effect found: NVIDIA App's
@@ -36,13 +36,13 @@ public sealed class PluginRegistryTests
     [Fact]
     public void Keeping_nvtopps_leaves_it_out()
     {
-        Assert.Equal(new[] { "_NvGSTPlugin", "_DisplayDriverRAS" }, TelemetryEngine.PluginsToStop(stopNvTopps: false));
+        Assert.Equal(new[] { "_NvGSTPlugin", "_DisplayDriverRAS" }, PluginRegistry.PluginsToStop(stopNvTopps: false));
     }
 
     [Fact]
     public void Stopping_nvtopps_puts_it_back_in_the_list()
     {
-        Assert.Equal(new[] { "_NvGSTPlugin", "_NvTopps", "_DisplayDriverRAS" }, TelemetryEngine.PluginsToStop(stopNvTopps: true));
+        Assert.Equal(new[] { "_NvGSTPlugin", "_NvTopps", "_DisplayDriverRAS" }, PluginRegistry.PluginsToStop(stopNvTopps: true));
     }
 
     // 0.0.6 saved "StopNvTopps": false for everyone, since that was its default. That old value
@@ -62,6 +62,6 @@ public sealed class PluginRegistryTests
     [InlineData(Svc + @"\Parameters\LocalSystem\Watchdog")]
     public void Other_keys_only_remove_themselves(string subKey)
     {
-        Assert.Equal(new[] { subKey }, TelemetryEngine.EmptyKeysToRemove(subKey));
+        Assert.Equal(new[] { subKey }, PluginRegistry.EmptyKeysToRemove(subKey));
     }
 }

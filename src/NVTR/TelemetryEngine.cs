@@ -7,7 +7,6 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
-using System.ServiceProcess;
 using System.Text;
 using System.Text.RegularExpressions;
 using Microsoft.Win32;
@@ -16,49 +15,6 @@ namespace NvidiaTelemetryReducer
 {
     internal sealed class TelemetryEngine
     {
-        public static readonly string[] NvidiaServices =
-        {
-            "NVDisplay.ContainerLocalSystem",
-            "NvContainerLocalSystem"
-        };
-
-        // Process name (no .exe) and what to call it in the UI. These two can keep files locked or write
-        // their own settings back over ours when they close, so the guide says to close them first.
-        private static readonly (string Process, string Name)[] NvidiaUiApps =
-        {
-            ("NVIDIA App", "NVIDIA App"),
-            ("nvcplui", "NVIDIA Control Panel")
-        };
-
-        public static List<string> FindOpenNvidiaApps() => FindOpenNvidiaApps(IsProcessRunning);
-
-        internal static List<string> FindOpenNvidiaApps(Func<string, bool> isRunning) =>
-            NvidiaUiApps.Where(app => isRunning(app.Process)).Select(app => app.Name).ToList();
-
-        public static Task<List<string>> WaitForNvidiaAppsToClose(TimeSpan timeout) =>
-            WaitForNvidiaAppsToClose(IsProcessRunning, timeout, TimeSpan.FromMilliseconds(500), Task.Delay);
-
-        // NVIDIA App needs a second or two to shut all its processes down after the window closes,
-        // so give it a moment before telling the user it's still open.
-        internal static async Task<List<string>> WaitForNvidiaAppsToClose(
-            Func<string, bool> isRunning, TimeSpan timeout, TimeSpan interval, Func<TimeSpan, Task> delay)
-        {
-            var open = FindOpenNvidiaApps(isRunning);
-            for (var waited = TimeSpan.Zero; open.Count > 0 && waited < timeout; waited += interval)
-            {
-                await delay(interval);
-                open = FindOpenNvidiaApps(isRunning);
-            }
-            return open;
-        }
-
-        private static bool IsProcessRunning(string processName)
-        {
-            var procs = Process.GetProcessesByName(processName);
-            foreach (var p in procs) p.Dispose();
-            return procs.Length > 0;
-        }
-
         public string SessionId { get; } = DateTime.Now.ToString("yyyyMMdd_HHmmss", CultureInfo.InvariantCulture);
         public string BackupRoot { get; }
         public string SessionBackup { get; }
@@ -111,8 +67,8 @@ namespace NvidiaTelemetryReducer
         {
             // Static NVIDIA folders whether they exist right now or not (undo may need to recreate a deleted file),
             // plus the DriverStore packages that are NVIDIA display drivers today.
-            var live = NvidiaStaticDirs()
-                .Concat(GetAfterInstallRoots().Where(IsDriverStorePath))
+            var live = NvidiaPaths.NvidiaStaticDirs()
+                .Concat(NvidiaPaths.GetAfterInstallRoots().Where(IsDriverStorePath))
                 .Where(p => !string.IsNullOrWhiteSpace(p))
                 .Select(Path.GetFullPath)
                 .ToList();
@@ -134,29 +90,6 @@ namespace NvidiaTelemetryReducer
         internal string? WhyPreInstallRefused(string path) =>
             UndoPlanner.WhyPreInstallRootRefused(path, _undoTargets(),
                 Path.GetDirectoryName(Path.GetFullPath(BackupRoot)) ?? BackupRoot);
-
-        // Every caller gets its own controllers and disposes them. These used to live in one static array that
-        // the next caller disposed, so opening the Targets page mid-run killed the controllers the run was using
-        // (ObjectDisposedException in the start loop = NVIDIA services left stopped).
-        private static List<ServiceController> OpenServices(IEnumerable<string> names)
-        {
-            var wanted = new HashSet<string>(names, StringComparer.OrdinalIgnoreCase);
-            var found = new List<ServiceController>();
-            foreach (var svc in ServiceController.GetServices())
-            {
-                if (wanted.Contains(svc.ServiceName)) found.Add(svc);
-                else svc.Dispose();
-            }
-            return found;
-        }
-
-        private static void DisposeAll(List<ServiceController> services)
-        {
-            foreach (var svc in services)
-            {
-                try { svc.Dispose(); } catch { }
-            }
-        }
 
         public void ApplyTaskStates(Dictionary<string, bool> states)
         {
@@ -263,7 +196,7 @@ namespace NvidiaTelemetryReducer
                 sb.AppendLine(CultureInfo.InvariantCulture, $"PreInstall Exists: {(exists ? "YES" : "NO")}");
                 if (exists)
                 {
-                    var preDirs = GetPreInstallDisplayDriverDirs(preInstallPath);
+                    var preDirs = NvidiaPaths.GetPreInstallDisplayDriverDirs(preInstallPath);
                     sb.AppendLine(CultureInfo.InvariantCulture, $"Display.Driver #:  {preDirs.Count}");
                 }
             }
@@ -301,13 +234,13 @@ namespace NvidiaTelemetryReducer
                 }
 
                 sb.AppendLine("Services:");
-                foreach (string svc in NvidiaServices)
+                foreach (string svc in NvidiaServiceControl.NvidiaServices)
                 {
-                    sb.AppendLine(CultureInfo.InvariantCulture, $"  {svc}: {GetServiceStatus(svc)}");
+                    sb.AppendLine(CultureInfo.InvariantCulture, $"  {svc}: {NvidiaServiceControl.GetServiceStatus(svc)}");
                 }
 
                 sb.AppendLine("Detected After-Install Directories:");
-                var afterRoots = GetAfterInstallRoots();
+                var afterRoots = NvidiaPaths.GetAfterInstallRoots();
                 if (afterRoots.Count == 0)
                 {
                     sb.AppendLine("  (none found)");
@@ -546,286 +479,6 @@ namespace NvidiaTelemetryReducer
         private bool IsDriverStorePath(string path) =>
             UndoPlanner.IsReallyUnder(path, _driverStoreRoot, PathResolver.FinalPath);
 
-        private static string[] NvidiaStaticDirs()
-        {
-            string programData = Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData);
-            string localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-            string programFilesX86 = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86);
-            string programFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
-
-            return new[]
-            {
-                Path.Combine(programData, "NVIDIA Corporation"),
-                Path.Combine(programData, "NVIDIA"),
-                Path.Combine(localAppData, "NVIDIA Corporation"),
-                Path.Combine(localAppData, "NVIDIA"),
-                Path.Combine(programFilesX86, "NVIDIA Corporation"),
-                Path.Combine(programFiles, "NVIDIA Corporation")
-            };
-        }
-
-        public static List<string> GetAfterInstallRoots()
-        {
-            var roots = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-
-            string windowsDir = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
-
-            foreach (string dir in NvidiaStaticDirs())
-            {
-                // The LocalAppData ones are user-writable. EnumerateFilesSafe already skips junctions below a root,
-                // but a root that is itself a junction would send our elevated writes wherever it points.
-                if (!string.IsNullOrWhiteSpace(dir) && Directory.Exists(dir) && !DataPaths.IsReparsePoint(dir))
-                {
-                    roots.Add(Path.GetFullPath(dir));
-                }
-            }
-
-            string driverStore = Path.Combine(windowsDir, @"System32\DriverStore\FileRepository");
-            if (Directory.Exists(driverStore))
-            {
-                try
-                {
-                    var catSearchOpts = new EnumerationOptions
-                    {
-                        RecurseSubdirectories = false,
-                        IgnoreInaccessible = true,
-                        MatchCasing = MatchCasing.CaseInsensitive
-                    };
-
-                    foreach (string pkgDir in Directory.EnumerateDirectories(driverStore))
-                    {
-                        try
-                        {
-                            if (Directory.EnumerateFiles(pkgDir, "nv_disp.cat", catSearchOpts).Any())
-                            {
-                                roots.Add(Path.GetFullPath(pkgDir));
-                            }
-                        }
-                        catch { }
-                    }
-                }
-                catch { }
-            }
-
-            return roots.ToList();
-        }
-
-        public static List<string> GetPreInstallDisplayDriverDirs(string preInstallPath)
-        {
-            var dirs = new List<string>();
-            if (string.IsNullOrWhiteSpace(preInstallPath) || !Directory.Exists(preInstallPath))
-            {
-                return dirs;
-            }
-
-            string fullPre = Path.GetFullPath(preInstallPath);
-            if (Path.GetFileName(fullPre.TrimEnd('\\')).Equals("Display.Driver", StringComparison.OrdinalIgnoreCase))
-            {
-                dirs.Add(fullPre);
-                return dirs;
-            }
-
-            try
-            {
-                foreach (string sub in Directory.EnumerateDirectories(fullPre, "Display.Driver", SearchOption.AllDirectories))
-                {
-                    dirs.Add(sub);
-                }
-            }
-            catch { }
-
-            return dirs;
-        }
-
-        public static string GetServiceStatus(string serviceName)
-        {
-            var services = OpenServices(new[] { serviceName });
-            try
-            {
-                if (services.Count == 0) return "Not Installed";
-                services[0].Refresh();
-                return services[0].Status.ToString();
-            }
-            finally
-            {
-                DisposeAll(services);
-            }
-        }
-
-        // Returns every service we sent a stop to, even if it hadn't finished stopping yet:
-        // it will stop eventually and whoever stopped it has to start it again.
-        public static List<string> StopNvidiaServices(Action<string, LogSeverity> log)
-        {
-            var stoppedNames = new List<string>();
-            if (!Elevation.IsAdmin())
-            {
-                log("Administrator privileges are required to stop Windows services.", LogSeverity.Warning);
-                return stoppedNames;
-            }
-
-            var services = OpenServices(NvidiaServices);
-            try
-            {
-                foreach (var svc in services)
-                {
-                    try
-                    {
-                        svc.Refresh();
-                        if (svc.Status == ServiceControllerStatus.Stopped)
-                        {
-                            log($"[SVC] {svc.ServiceName} is already stopped.", LogSeverity.Info);
-                            continue;
-                        }
-
-                        log($"[SVC] Stopping {svc.ServiceName} (running services can lock files)...", LogSeverity.Info);
-                        svc.Stop();
-                        stoppedNames.Add(svc.ServiceName);
-
-                        if (WaitFor(svc, ServiceControllerStatus.Stopped, ServiceWait))
-                        {
-                            log($"[SVC] {svc.ServiceName} stopped.", LogSeverity.Success);
-                        }
-                        else
-                        {
-                            log($"[SVC] {svc.ServiceName} is still {svc.Status}; files it holds may stay locked.", LogSeverity.Warning);
-                        }
-                    }
-                    catch (Exception ex)
-                    {
-                        log($"[SVC] Failed to stop {svc.ServiceName}: {ex.Message}", LogSeverity.Warning);
-                    }
-                }
-            }
-            finally
-            {
-                DisposeAll(services);
-            }
-
-            return stoppedNames;
-        }
-
-        // True only if every target service ended up running.
-        public static bool StartNvidiaServices(Action<string, LogSeverity> log, IEnumerable<string>? serviceNames = null)
-        {
-            if (!Elevation.IsAdmin())
-            {
-                log("Administrator privileges are required to start Windows services.", LogSeverity.Warning);
-                return false;
-            }
-
-            var services = OpenServices(serviceNames ?? NvidiaServices);
-            bool allRunning = true;
-            try
-            {
-                foreach (var svc in services)
-                {
-                    if (!StartOne(svc, log, "started successfully"))
-                    {
-                        allRunning = false;
-                    }
-                }
-            }
-            finally
-            {
-                DisposeAll(services);
-            }
-            return allRunning;
-        }
-
-        public static void RestartNvidiaServices(Action<string, LogSeverity> log)
-        {
-            if (!Elevation.IsAdmin())
-            {
-                log("Administrator privileges are required to restart Windows services.", LogSeverity.Warning);
-                return;
-            }
-
-            var services = OpenServices(NvidiaServices);
-            try
-            {
-                foreach (var svc in services)
-                {
-                    try
-                    {
-                        svc.Refresh();
-                        if (svc.Status != ServiceControllerStatus.Stopped && svc.Status != ServiceControllerStatus.StopPending)
-                        {
-                            log($"[SVC] Stopping {svc.ServiceName}...", LogSeverity.Info);
-                            svc.Stop();
-                        }
-                    }
-                    catch (Exception ex)
-                    {
-                        log($"[SVC] Error stopping {svc.ServiceName}: {ex.Message}", LogSeverity.Warning);
-                    }
-
-                    StartOne(svc, log, "restarted successfully");
-                }
-            }
-            finally
-            {
-                DisposeAll(services);
-            }
-        }
-
-        private static readonly TimeSpan ServiceWait = TimeSpan.FromSeconds(10);
-
-        // A service still stopping can't be started yet, so give it extra time to finish first
-        // instead of giving up and leaving it stopped for good.
-        private static bool StartOne(ServiceController svc, Action<string, LogSeverity> log, string successText)
-        {
-            try
-            {
-                svc.Refresh();
-                if (svc.Status == ServiceControllerStatus.Running)
-                {
-                    log($"[SVC] {svc.ServiceName} is already running.", LogSeverity.Info);
-                    return true;
-                }
-
-                if (svc.Status == ServiceControllerStatus.StopPending &&
-                    !WaitFor(svc, ServiceControllerStatus.Stopped, TimeSpan.FromSeconds(30)))
-                {
-                    log($"[SVC] {svc.ServiceName} is still stopping, can't start it yet (a full reboot may be required).", LogSeverity.Warning);
-                    return false;
-                }
-
-                if (svc.Status != ServiceControllerStatus.StartPending)
-                {
-                    log($"[SVC] Starting {svc.ServiceName}...", LogSeverity.Info);
-                    svc.Start();
-                }
-
-                if (WaitFor(svc, ServiceControllerStatus.Running, ServiceWait))
-                {
-                    log($"[SVC] {svc.ServiceName} {successText}.", LogSeverity.Success);
-                    return true;
-                }
-
-                log($"[SVC] Check status of {svc.ServiceName} (current: {svc.Status}; a full reboot may be required).", LogSeverity.Warning);
-                return false;
-            }
-            catch (Exception ex)
-            {
-                log($"[SVC] Failed to start {svc.ServiceName}: {ex.Message}", LogSeverity.Warning);
-                return false;
-            }
-        }
-
-        private static bool WaitFor(ServiceController svc, ServiceControllerStatus status, TimeSpan timeout)
-        {
-            try
-            {
-                svc.WaitForStatus(status, timeout);
-            }
-            catch (System.ServiceProcess.TimeoutException)
-            {
-                // checked right below
-            }
-            svc.Refresh();
-            return svc.Status == status;
-        }
-
         public RunSummary Execute(RunOptions options, Action<string, LogSeverity> log)
         {
             _liveSystemModified = false;
@@ -860,7 +513,7 @@ namespace NvidiaTelemetryReducer
             if (touchLiveSystem && Elevation.IsAdmin())
             {
                 // Running NVIDIA services can lock driver/container files during modification.
-                stoppedServices = StopNvidiaServices(log);
+                stoppedServices = NvidiaServiceControl.StopNvidiaServices(log);
             }
 
             try
@@ -888,7 +541,7 @@ namespace NvidiaTelemetryReducer
                 _activeTaskId = "";
                 if (stoppedServices.Count > 0)
                 {
-                    summary.ServicesRestarted = StartNvidiaServices(log, stoppedServices);
+                    summary.ServicesRestarted = NvidiaServiceControl.StartNvidiaServices(log, stoppedServices);
                 }
             }
 
@@ -920,7 +573,7 @@ namespace NvidiaTelemetryReducer
 
             if (_activeScope is TargetScope.AfterInstallOnly or TargetScope.Both)
             {
-                foreach (string r in GetAfterInstallRoots())
+                foreach (string r in NvidiaPaths.GetAfterInstallRoots())
                 {
                     roots.Add(r);
                 }
@@ -1011,40 +664,6 @@ namespace NvidiaTelemetryReducer
             };
             using var proc = Process.Start(psi);
             proc?.WaitForExit(5000);
-        }
-
-        private static IEnumerable<string> EnumerateFilesSafe(IEnumerable<string> roots, string searchPattern)
-        {
-            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            var opts = new EnumerationOptions
-            {
-                RecurseSubdirectories = true,
-                IgnoreInaccessible = true,
-                MatchCasing = MatchCasing.CaseInsensitive,
-                AttributesToSkip = FileAttributes.ReparsePoint
-            };
-
-            foreach (string root in roots)
-            {
-                if (!Directory.Exists(root)) continue;
-                IEnumerable<string> matches;
-                try
-                {
-                    matches = Directory.EnumerateFiles(root, searchPattern, opts);
-                }
-                catch
-                {
-                    continue;
-                }
-
-                foreach (string file in matches)
-                {
-                    if (seen.Add(file))
-                    {
-                        yield return file;
-                    }
-                }
-            }
         }
 
         private static string ReadTextPreservingEncoding(string path, out Encoding encoding)
@@ -1209,7 +828,7 @@ namespace NvidiaTelemetryReducer
             if (touchesLiveSystem && Elevation.IsAdmin())
             {
                 // Same reason as apply: the containers keep some of these files locked.
-                stoppedServices = StopNvidiaServices(log);
+                stoppedServices = NvidiaServiceControl.StopNvidiaServices(log);
             }
 
             var summary = new UndoSummary();
@@ -1221,7 +840,7 @@ namespace NvidiaTelemetryReducer
             {
                 if (stoppedServices.Count > 0)
                 {
-                    summary.ServicesRestarted = StartNvidiaServices(log, stoppedServices);
+                    summary.ServicesRestarted = NvidiaServiceControl.StartNvidiaServices(log, stoppedServices);
                 }
             }
             return summary;
@@ -1467,34 +1086,9 @@ namespace NvidiaTelemetryReducer
                 : $"[UNDO] #{entry.Sequence} removed {where} (NVTR added it).", LogSeverity.Success);
         }
 
-        internal const string ContainerServiceKey = @"SYSTEM\CurrentControlSet\Services\NVDisplay.ContainerLocalSystem";
-        internal const string SessionConfigKey = ContainerServiceKey + @"\Parameters\Session";
-
-        // Where the container reads plugin DisableLoad from. The first two are the guide's. The session container
-        // (started by the watchdog with -cfg ...\Parameters\Session) only reads the third one, and on newer drivers
-        // that's where _NvGSTPlugin loads from (issue #21).
-        internal static readonly string[] PluginRegistryRoots =
-        {
-            ContainerServiceKey,
-            ContainerServiceKey + @"\Parameters\LocalSystem",
-            SessionConfigKey
-        };
-
-        // A plugin key NVTR created, plus Parameters\Session if that's its parent, since NVTR creates that one too
-        // when it's missing. Nothing else above it ever gets touched.
-        internal static IEnumerable<string> EmptyKeysToRemove(string subKeyPath)
-        {
-            yield return subKeyPath;
-            int cut = subKeyPath.LastIndexOf('\\');
-            if (cut > 0 && string.Equals(subKeyPath[..cut], SessionConfigKey, StringComparison.OrdinalIgnoreCase))
-            {
-                yield return SessionConfigKey;
-            }
-        }
-
         private void TryDeleteEmptySubKey(string subKeyPath, Action<string, LogSeverity> log)
         {
-            foreach (string key in EmptyKeysToRemove(subKeyPath))
+            foreach (string key in PluginRegistry.EmptyKeysToRemove(subKeyPath))
             {
                 try
                 {
@@ -1584,7 +1178,7 @@ namespace NvidiaTelemetryReducer
         internal void RunTask1Conf(List<string> roots, Action<string, LogSeverity> log)
         {
             int changed = 0;
-            foreach (string f in EnumerateFilesSafe(roots, "*.conf"))
+            foreach (string f in NvidiaPaths.EnumerateFilesSafe(roots, "*.conf"))
             {
                 if (UpdateTextFileIfChanged(f, txt =>
                     Regex.Replace(txt, @"(""LogLevel""\s*:\s*)[1-6]\b", "${1}0"), log))
@@ -1603,7 +1197,7 @@ namespace NvidiaTelemetryReducer
                 @"^(?<indent>[ \t]*)""logSizeLimit""\s*:\s*(?<val>\d+)(?<comma>[ \t]*,)?(?<tailComment>[ \t]*)(?<nl>\r?\n)",
                 RegexOptions.Multiline);
 
-            foreach (string f in EnumerateFilesSafe(roots, "*.json"))
+            foreach (string f in NvidiaPaths.EnumerateFilesSafe(roots, "*.json"))
             {
                 if (UpdateTextFileIfChanged(f, txt =>
                 {
@@ -1654,7 +1248,7 @@ namespace NvidiaTelemetryReducer
         private void RunTask3Nvi(List<string> roots, Action<string, LogSeverity> log)
         {
             int changed = 0;
-            foreach (string f in EnumerateFilesSafe(roots, "*.nvi"))
+            foreach (string f in NvidiaPaths.EnumerateFilesSafe(roots, "*.nvi"))
             {
                 if (UpdateTextFileIfChanged(f, txt =>
                     Regex.Replace(txt, @"(""LogLevel""\s+value\s*=\s*"")[1-6]("")", "${1}0${2}"), log))
@@ -1671,7 +1265,7 @@ namespace NvidiaTelemetryReducer
             int changed = 0;
             var rxArgs = new Regex(@"^([ \t]*-l[ \t]*\r?\n[ \t]*)[1-6]([ \t]*\r?)$", RegexOptions.Multiline);
 
-            foreach (string f in EnumerateFilesSafe(roots, "arguments.txt"))
+            foreach (string f in NvidiaPaths.EnumerateFilesSafe(roots, "arguments.txt"))
             {
                 if (!f.Contains("Display.NvContainer", StringComparison.OrdinalIgnoreCase)) continue;
                 if (UpdateTextFileIfChanged(f, txt => rxArgs.Replace(txt, "${1}0${2}"), log))
@@ -1691,10 +1285,10 @@ namespace NvidiaTelemetryReducer
                 return false;
             }
 
-            var postRoots = GetAfterInstallRoots();
+            var postRoots = NvidiaPaths.GetAfterInstallRoots();
             int removed = 0;
 
-            foreach (string f in EnumerateFilesSafe(postRoots, "McpServerPlugin.dll"))
+            foreach (string f in NvidiaPaths.EnumerateFilesSafe(postRoots, "McpServerPlugin.dll"))
             {
                 string parent = Path.GetDirectoryName(f) ?? "";
                 if (parent.EndsWith(@"Plugins\aiuser", StringComparison.OrdinalIgnoreCase) && TryDeleteFileWithRetry(f, log))
@@ -1704,7 +1298,7 @@ namespace NvidiaTelemetryReducer
                 }
             }
 
-            foreach (string f in EnumerateFilesSafe(postRoots, "NvAppMcpServer.exe"))
+            foreach (string f in NvidiaPaths.EnumerateFilesSafe(postRoots, "NvAppMcpServer.exe"))
             {
                 string parent = Path.GetDirectoryName(f) ?? "";
                 if (parent.EndsWith(@"\McpServer", StringComparison.OrdinalIgnoreCase) && TryDeleteFileWithRetry(f, log))
@@ -1718,12 +1312,6 @@ namespace NvidiaTelemetryReducer
             return true;
         }
 
-        // _NvTopps is in the guide, so it's stopped by default. Side effect: NVIDIA App's Performance tab shows
-        // N/A for ~10 s before the numbers show up (it still works). Users can keep it running.
-        internal static string[] PluginsToStop(bool stopNvTopps) => stopNvTopps
-            ? new[] { "_NvGSTPlugin", "_NvTopps", "_DisplayDriverRAS" }
-            : new[] { "_NvGSTPlugin", "_DisplayDriverRAS" };
-
         internal bool RunTask6DriverTelemetryPlugins(Action<string, LogSeverity> log)
         {
             if (_activeScope == TargetScope.PreInstallOnly)
@@ -1732,23 +1320,23 @@ namespace NvidiaTelemetryReducer
                 return false;
             }
 
-            string[] baseNames = PluginsToStop(_activeStopNvTopps);
+            string[] baseNames = PluginRegistry.PluginsToStop(_activeStopNvTopps);
 
             if (_activePluginMode is PluginCleanupMode.DisableLoadOnly or PluginCleanupMode.Both)
             {
-                using var serviceKey = _hive.OpenSubKey(ContainerServiceKey);
+                using var serviceKey = _hive.OpenSubKey(PluginRegistry.ContainerServiceKey);
                 if (serviceKey == null)
                 {
-                    log($"[WARN] Service key HKLM\\{ContainerServiceKey} not found.", LogSeverity.Warning);
+                    log($"[WARN] Service key HKLM\\{PluginRegistry.ContainerServiceKey} not found.", LogSeverity.Warning);
                 }
                 else
                 {
-                    foreach (string regRoot in PluginRegistryRoots)
+                    foreach (string regRoot in PluginRegistry.PluginRegistryRoots)
                     {
                         // Session isn't there on a stock install, so it gets created; the other two always exist
                         // when the driver is installed, and if they don't something's off, so skip them.
                         using var parentKey = _hive.OpenSubKey(regRoot);
-                        if (parentKey == null && regRoot != SessionConfigKey) continue;
+                        if (parentKey == null && regRoot != PluginRegistry.SessionConfigKey) continue;
 
                         foreach (string name in baseNames)
                         {
@@ -1760,11 +1348,11 @@ namespace NvidiaTelemetryReducer
 
             if (_activePluginMode is PluginCleanupMode.DeleteDllsOnly or PluginCleanupMode.Both)
             {
-                var postRoots = GetAfterInstallRoots();
+                var postRoots = NvidiaPaths.GetAfterInstallRoots();
                 int deleted = 0;
                 foreach (string name in baseNames)
                 {
-                    foreach (string f in EnumerateFilesSafe(postRoots, $"{name}.dll"))
+                    foreach (string f in NvidiaPaths.EnumerateFilesSafe(postRoots, $"{name}.dll"))
                     {
                         if (TryDeleteFileWithRetry(f, log))
                         {
@@ -1787,7 +1375,7 @@ namespace NvidiaTelemetryReducer
                 return false;
             }
 
-            var driverDirs = GetPreInstallDisplayDriverDirs(_activePreInstallPath);
+            var driverDirs = NvidiaPaths.GetPreInstallDisplayDriverDirs(_activePreInstallPath);
             if (driverDirs.Count == 0)
             {
                 log($"[WARN] No Display.Driver folder found under '{_activePreInstallPath}'.", LogSeverity.Warning);
@@ -1809,7 +1397,7 @@ namespace NvidiaTelemetryReducer
                 @"^(?<indent>[ \t]*)HKR\s*,\s*""(?<sub>[^""]+)""\s*,\s*LogFile\s*,[^\r\n]+(?<nl>\r?\n)",
                 RegexOptions.Multiline | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
-            foreach (string inf in EnumerateFilesSafe(driverDirs, "*.inf"))
+            foreach (string inf in NvidiaPaths.EnumerateFilesSafe(driverDirs, "*.inf"))
             {
                 if (UpdateTextFileIfChanged(inf, txt =>
                 {
@@ -1903,7 +1491,7 @@ namespace NvidiaTelemetryReducer
         internal void RunTask10TelemetryEndpoint(List<string> roots, Action<string, LogSeverity> log)
         {
             int changed = 0;
-            foreach (string f in EnumerateFilesSafe(roots, "NvTelemetry.json"))
+            foreach (string f in NvidiaPaths.EnumerateFilesSafe(roots, "NvTelemetry.json"))
             {
                 if (UpdateTextFileIfChanged(f, txt =>
                     Regex.Replace(txt, @"prod\.otel\.kaizen\.nvidia\.com", "0.0.0.0", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant), log))

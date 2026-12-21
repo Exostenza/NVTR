@@ -7,12 +7,12 @@ public sealed class NvidiaAppsTests
 {
     [Fact]
     public void Nothing_open_means_nothing_to_close() =>
-        Assert.Empty(TelemetryEngine.FindOpenNvidiaApps(_ => false));
+        Assert.Empty(NvidiaApps.FindOpenNvidiaApps(_ => false));
 
     [Fact]
     public void Lists_the_open_ones_by_their_friendly_name()
     {
-        var open = TelemetryEngine.FindOpenNvidiaApps(process => process == "nvcplui");
+        var open = NvidiaApps.FindOpenNvidiaApps(process => process == "nvcplui");
 
         Assert.Equal(new[] { "NVIDIA Control Panel" }, open);
     }
@@ -22,7 +22,7 @@ public sealed class NvidiaAppsTests
     {
         var asked = new List<string>();
 
-        TelemetryEngine.FindOpenNvidiaApps(process => { asked.Add(process); return true; });
+        NvidiaApps.FindOpenNvidiaApps(process => { asked.Add(process); return true; });
 
         Assert.Equal(new[] { "NVIDIA App", "nvcplui" }, asked);
     }
@@ -35,7 +35,7 @@ public sealed class NvidiaAppsTests
         int checks = 0;
         var waits = new List<TimeSpan>();
 
-        var open = await TelemetryEngine.WaitForNvidiaAppsToClose(
+        var open = await NvidiaApps.WaitForNvidiaAppsToClose(
             process => process == "NVIDIA App" && ++checks < 4,
             TimeSpan.FromSeconds(5), TimeSpan.FromMilliseconds(500),
             d => { waits.Add(d); return Task.CompletedTask; });
@@ -49,7 +49,7 @@ public sealed class NvidiaAppsTests
     {
         var waits = new List<TimeSpan>();
 
-        var open = await TelemetryEngine.WaitForNvidiaAppsToClose(
+        var open = await NvidiaApps.WaitForNvidiaAppsToClose(
             process => process == "NVIDIA App",
             TimeSpan.FromSeconds(5), TimeSpan.FromMilliseconds(500),
             d => { waits.Add(d); return Task.CompletedTask; });
@@ -63,7 +63,7 @@ public sealed class NvidiaAppsTests
     {
         var waits = new List<TimeSpan>();
 
-        var open = await TelemetryEngine.WaitForNvidiaAppsToClose(
+        var open = await NvidiaApps.WaitForNvidiaAppsToClose(
             _ => false, TimeSpan.FromSeconds(5), TimeSpan.FromMilliseconds(500),
             d => { waits.Add(d); return Task.CompletedTask; });
 

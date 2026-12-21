@@ -803,7 +803,7 @@ namespace NvidiaTelemetryReducer
         // Asks until they're closed or the user gives up. We don't kill them: the user might have unsaved stuff open.
         private async Task<bool> WaitForNvidiaAppsClosedAsync()
         {
-            var open = TelemetryEngine.FindOpenNvidiaApps();
+            var open = NvidiaApps.FindOpenNvidiaApps();
             while (true)
             {
                 if (open.Count == 0) return true;
@@ -824,7 +824,7 @@ namespace NvidiaTelemetryReducer
 
                 // Busy while waiting, so a second click can't start another run meanwhile.
                 SetBusy(true, "Waiting for NVIDIA apps to close...");
-                try { open = await TelemetryEngine.WaitForNvidiaAppsToClose(TimeSpan.FromSeconds(5)); }
+                try { open = await NvidiaApps.WaitForNvidiaAppsToClose(TimeSpan.FromSeconds(5)); }
                 finally { SetBusy(false, "Ready."); }
             }
         }
@@ -994,7 +994,7 @@ namespace NvidiaTelemetryReducer
             SetBusy(true, "Restarting NVIDIA services...");
             try
             {
-                await Task.Run(() => TelemetryEngine.RestartNvidiaServices(AppendLog));
+                await Task.Run(() => NvidiaServiceControl.RestartNvidiaServices(AppendLog));
                 RestartBannerBorder.Visibility = Visibility.Collapsed;
             }
             finally
@@ -1013,8 +1013,8 @@ namespace NvidiaTelemetryReducer
 
         private void RefreshTargetsView()
         {
-            string dispStatus = TelemetryEngine.GetServiceStatus("NVDisplay.ContainerLocalSystem");
-            string appStatus = TelemetryEngine.GetServiceStatus("NvContainerLocalSystem");
+            string dispStatus = NvidiaServiceControl.GetServiceStatus("NVDisplay.ContainerLocalSystem");
+            string appStatus = NvidiaServiceControl.GetServiceStatus("NvContainerLocalSystem");
 
             ServiceDisplayStatusText.Text = dispStatus;
             ServiceDisplayStatusText.Foreground = string.Equals(dispStatus, "Running", StringComparison.OrdinalIgnoreCase)
@@ -1027,7 +1027,7 @@ namespace NvidiaTelemetryReducer
                 : (Brush)FindResource("TextSecondary");
 
             AfterInstallListPanel.Children.Clear();
-            var afterRoots = TelemetryEngine.GetAfterInstallRoots();
+            var afterRoots = NvidiaPaths.GetAfterInstallRoots();
             if (afterRoots.Count == 0)
             {
                 AfterInstallListPanel.Children.Add(new TextBlock
@@ -1055,7 +1055,7 @@ namespace NvidiaTelemetryReducer
 
             PreInstallListPanel.Children.Clear();
             string prePath = PreInstallPathBox.Text.Trim().Trim('"');
-            var preDirs = TelemetryEngine.GetPreInstallDisplayDriverDirs(prePath);
+            var preDirs = NvidiaPaths.GetPreInstallDisplayDriverDirs(prePath);
             if (string.IsNullOrWhiteSpace(prePath))
             {
                 PreInstallListPanel.Children.Add(new TextBlock
