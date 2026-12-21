@@ -741,7 +741,7 @@ namespace NvidiaTelemetryReducer
 
             _settingsDirty = true;
             SaveSettings();
-            BasicLastActionText.Text = "Settings saved, not applied yet.";
+            ShowBasicResult("Settings saved, not applied yet.", "TextSecondary");
 
             if (!Elevation.IsAdmin())
             {
@@ -755,9 +755,17 @@ namespace NvidiaTelemetryReducer
 
             if (await ExecuteSelectedTasksAsync("Basic Mode") is { } counts)
             {
-                BasicLastActionText.Text = $"Last run at {DateTime.Now.ToString("HH:mm:ss", CultureInfo.CurrentCulture)}: {counts}.";
+                ShowBasicResult($"Last run at {TimeNow()}: {counts}.", counts.HasProblems ? "AccentWarn" : "NvGreen");
             }
         }
+
+        private void ShowBasicResult(string text, string brushKey)
+        {
+            BasicLastActionText.Text = text;
+            BasicLastActionText.Foreground = (Brush)FindResource(brushKey);
+        }
+
+        private static string TimeNow() => DateTime.Now.ToString("HH:mm:ss", CultureInfo.CurrentCulture);
 
         private async void RunButton_Click(object sender, RoutedEventArgs e)
         {
@@ -999,9 +1007,15 @@ namespace NvidiaTelemetryReducer
 
             if (summary == null) return;
 
+            // Otherwise Basic Mode keeps showing the run that was just undone.
+            int notRestored = summary.SkippedExternal + summary.Failed;
+            ShowBasicResult(
+                $"Undone at {TimeNow()}: {summary.Restored} restored, {summary.SkippedExternal} skipped, {summary.Failed} failed.",
+                notRestored > 0 ? "AccentWarn" : "TextSecondary");
+
             string result = $"Restored {summary.Restored}. Already original {summary.AlreadyOriginal}. " +
                             $"Skipped {summary.SkippedExternal} (changed since NVTR wrote them). Failed {summary.Failed}.";
-            if (summary.SkippedExternal + summary.Failed > 0)
+            if (notRestored > 0)
             {
                 result += "\n\nThe Activity Log has the details for each one.";
             }

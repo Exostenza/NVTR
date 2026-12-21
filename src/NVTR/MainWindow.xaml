@@ -322,9 +322,10 @@
 
                                 <TextBlock x:Name="BasicLastActionText"
                                            Text="Not run yet this session."
-                                           FontSize="11"
-                                           Foreground="{StaticResource TextMuted}"
-                                           Margin="0,12,0,0"
+                                           FontSize="13"
+                                           FontWeight="SemiBold"
+                                           Foreground="{StaticResource TextSecondary}"
+                                           Margin="0,14,0,0"
                                            TextWrapping="Wrap" />
                             </StackPanel>
                         </Border>
