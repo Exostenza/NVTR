@@ -220,15 +220,17 @@ namespace NvidiaTelemetryReducer
 
             if (_isDriverStorePath(target))
             {
-                using (var ti = _enterTrustedInstaller(log))
+                bool hadRights = false;
+                TrustedInstallerThread.Run(_enterTrustedInstaller, log, active =>
                 {
-                    if (!ti.IsActive)
-                    {
-                        summary.Failed++;
-                        log($"[UNDO] [ERROR] #{entry.Sequence} not restored: couldn't get TrustedInstaller rights for '{target}'.", LogSeverity.Error);
-                        return;
-                    }
-                    RestoreFromBackup(entry, target, backupBytes);
+                    hadRights = active;
+                    if (active) RestoreFromBackup(entry, target, backupBytes);
+                });
+                if (!hadRights)
+                {
+                    summary.Failed++;
+                    log($"[UNDO] [ERROR] #{entry.Sequence} not restored: couldn't get TrustedInstaller rights for '{target}'.", LogSeverity.Error);
+                    return;
                 }
             }
             else

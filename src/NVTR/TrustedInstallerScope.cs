@@ -7,8 +7,8 @@ using System.ServiceProcess;
 
 namespace NvidiaTelemetryReducer
 {
-    // The thread may still be impersonating SYSTEM/TrustedInstaller. Nothing per-item should swallow this:
-    // it has to unwind the whole run (Execute's finally still starts the services again).
+    // Windows didn't let go of the SYSTEM/TrustedInstaller rights. They end with TrustedInstallerThread, but something is
+    // very wrong, so nothing per-item should swallow this: it stops the whole run (the services still start again).
     internal sealed class TrustedInstallerRevertException : Exception
     {
         public TrustedInstallerRevertException(string message) : base(message) { }
@@ -302,7 +302,7 @@ namespace NvidiaTelemetryReducer
                     if (!RevertToSelf())
                     {
                         int err = Marshal.GetLastWin32Error();
-                        string msg = $"[TI] RevertToSelf failed (Win32 {err}), this thread may still be impersonating.";
+                        string msg = $"[TI] Couldn't drop the TrustedInstaller rights (RevertToSelf, Win32 {err}), so NVTR stopped here to be safe.";
                         _log?.Invoke(msg, LogSeverity.Error);
                         // Throw instead of carrying on: the run unwinds through Execute's finally and the services start again.
                         throw new TrustedInstallerRevertException(msg);

@@ -177,7 +177,7 @@ namespace NvidiaTelemetryReducer
                             case "10": RunTask10TelemetryEndpoint(roots, log); summary.TasksExecuted++; break;
                         }
                     }
-                    // Not for a failed TrustedInstaller revert: carrying on could run the rest with its rights.
+                    // Not for a failed TrustedInstaller revert: if Windows can't drop the rights, better not to ask for them again.
                     catch (Exception ex) when (ex is not TrustedInstallerRevertException)
                     {
                         Writer.Counts.Failed++;

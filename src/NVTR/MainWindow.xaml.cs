@@ -803,11 +803,6 @@ namespace NvidiaTelemetryReducer
             await ExecuteSelectedTasksAsync("Tasks");
         }
 
-        // Failing to drop TrustedInstaller can leave NVTR's own threads running with its rights.
-        private static string ErrorText(Exception ex) => ex is TrustedInstallerRevertException
-            ? ex.Message + "\n\nClose and reopen NVTR before doing anything else."
-            : ex.Message;
-
         // reapply only touches what's installed, even if the saved scope points at an extracted installer.
         private async Task ExecuteSelectedTasksAsync(string sourceLabel, bool reapply = false)
         {
@@ -916,7 +911,7 @@ namespace NvidiaTelemetryReducer
             {
                 AppendLog($"[ERROR] Unhandled failure: {ex.Message}", LogSeverity.Error);
                 LogFile.TryAppendCrashLog($"ExecuteSelectedTasksAsync ({sourceLabel})", ex);
-                MessageBox.Show(this, ErrorText(ex), "Execution Error", MessageBoxButton.OK, MessageBoxImage.Error);
+                MessageBox.Show(this, ex.Message, "Execution Error", MessageBoxButton.OK, MessageBoxImage.Error);
             }
             finally
             {
@@ -1038,7 +1033,7 @@ namespace NvidiaTelemetryReducer
             {
                 AppendLog($"[ERROR] Undo failed: {ex.Message}", LogSeverity.Error);
                 LogFile.TryAppendCrashLog("RunUndoAsync", ex);
-                MessageBox.Show(this, ErrorText(ex), "Undo Error", MessageBoxButton.OK, MessageBoxImage.Error);
+                MessageBox.Show(this, ex.Message, "Undo Error", MessageBoxButton.OK, MessageBoxImage.Error);
             }
             finally
             {
