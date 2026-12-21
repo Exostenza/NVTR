@@ -44,9 +44,9 @@
   Removes `Plugins\aiuser\McpServerPlugin.dll` and `McpServer\NvAppMcpServer.exe`
   (backed up before deletion).
 - **#6 Optional Driver Telemetry Plugins** (Default: ON — DisableLoad mode)
-  Targets `_NvGSTPlugin` and `_DisplayDriverRAS`. `_NvTopps` is optional
-  (off by default): NVIDIA App's Performance tab uses it, and with it stopped
-  the tab takes about 10 seconds to show numbers. Leaves
+  Targets `_NvGSTPlugin`, `_NvTopps` and `_DisplayDriverRAS`. With `_NvTopps`
+  stopped, NVIDIA App's Performance tab takes about 10 seconds to show numbers
+  (it still works); you can keep `_NvTopps` running from #6. Leaves
   `_NvMsgBusBroadcast.dll` and `NvProfileUpdaterPlugin.dll` intact.
   Modes: stop them loading (default, reversible, no DLL deletion),
   delete the DLLs, or both.

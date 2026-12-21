@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+
+- #6 stops `_NvTopps` again by default, like m_w_h's guide. It doesn't break anything: NVIDIA App's Performance tab just takes about 10 seconds to show its numbers. NVTR now says so after a run, and you can keep `_NvTopps` running from #6.
+
 ## [0.0.6] - 2026-12-20
 
 Catches up with the latest version of m_w_h's guide.

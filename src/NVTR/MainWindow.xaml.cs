@@ -31,7 +31,7 @@ namespace NvidiaTelemetryReducer
 
         private TargetScope _scope = TargetScope.AfterInstallOnly;
         private PluginCleanupMode _pluginMode = PluginCleanupMode.DisableLoadOnly;
-        private bool _stopNvTopps;
+        private bool _stopNvTopps = true;
         private bool _isBusy;
         private bool _restorePointCreated;
         private bool _suppressSettingsSave = true;
@@ -92,7 +92,7 @@ namespace NvidiaTelemetryReducer
             _engine.ApplyTaskStates(saved.TaskEnabledStates);
             _scope = saved.Scope;
             _pluginMode = saved.PluginMode;
-            _stopNvTopps = saved.StopNvTopps;
+            _stopNvTopps = !saved.KeepNvTopps;
             PreInstallPathBox.Text = saved.PreInstallPath;
 
             if (!string.IsNullOrWhiteSpace(initialPreInstallPath) && Directory.Exists(initialPreInstallPath))
@@ -225,7 +225,7 @@ namespace NvidiaTelemetryReducer
                 Scope = _scope,
                 PreInstallPath = PreInstallPathBox.Text.Trim().Trim('"'),
                 PluginMode = _pluginMode,
-                StopNvTopps = _stopNvTopps,
+                KeepNvTopps = !_stopNvTopps,
                 TaskEnabledStates = _engine.SnapshotTaskStates()
             };
 
@@ -530,7 +530,7 @@ namespace NvidiaTelemetryReducer
             {
                 _engine.ApplyBasicDefaults();
                 _pluginMode = PluginCleanupMode.DisableLoadOnly;
-                _stopNvTopps = false;
+                _stopNvTopps = true;
                 SyncPluginModeRadiosFromState();
                 SyncUiFromTaskState();
                 UpdateTask6ModePanelState();
@@ -645,7 +645,7 @@ namespace NvidiaTelemetryReducer
             {
                 _scope = TargetScope.AfterInstallOnly;
                 _pluginMode = PluginCleanupMode.DisableLoadOnly;
-                _stopNvTopps = false;
+                _stopNvTopps = true;
                 _engine.ApplyBasicDefaults();
                 SyncScopeRadiosFromState();
                 SyncPluginModeRadiosFromState();

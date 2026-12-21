@@ -287,7 +287,7 @@
 
                                 <StackPanel Margin="0,0,0,16">
                                     <TextBlock Text="•  #1 to #4: LogLevel 1-6 to 0 in NVIDIA .conf, .json and .nvi files and in Display.NvContainer\arguments.txt" FontSize="12" Foreground="{StaticResource TextSecondary}" Margin="0,2,0,2" TextWrapping="Wrap" />
-                                    <TextBlock Text="•  #6: stops the _NvGSTPlugin and _DisplayDriverRAS plugins from loading (the DLLs stay)" FontSize="12" Foreground="{StaticResource TextSecondary}" Margin="0,2,0,2" TextWrapping="Wrap" />
+                                    <TextBlock Text="•  #6: stops the _NvGSTPlugin, _NvTopps and _DisplayDriverRAS plugins from loading (the DLLs stay). NVIDIA App's Performance tab then takes about 10 seconds to show numbers" FontSize="12" Foreground="{StaticResource TextSecondary}" Margin="0,2,0,2" TextWrapping="Wrap" />
                                     <TextBlock Text="•  #9: LogLevel 0 for NvcDispCorePlugin and Watchdog in the registry" FontSize="12" Foreground="{StaticResource TextSecondary}" Margin="0,2,0,2" TextWrapping="Wrap" />
                                     <TextBlock Text="•  #10: points the telemetry endpoint in NvTelemetry.json to 0.0.0.0" FontSize="12" Foreground="{StaticResource TextSecondary}" Margin="0,2,0,2" TextWrapping="Wrap" />
                                 </StackPanel>
@@ -595,7 +595,7 @@
                                                 <TextBlock Text="POST-ONLY" FontSize="9" FontWeight="Bold" Foreground="{StaticResource AccentWarn}" />
                                             </Border>
                                         </StackPanel>
-                                        <TextBlock Text="Stops NVIDIA's _NvGSTPlugin and _DisplayDriverRAS telemetry plugins. Other NVIDIA plugins aren't touched." FontSize="12" Foreground="{StaticResource TextSecondary}" Margin="0,3,0,0" TextWrapping="Wrap" />
+                                        <TextBlock Text="Stops NVIDIA's _NvGSTPlugin, _NvTopps and _DisplayDriverRAS telemetry plugins. Other NVIDIA plugins aren't touched." FontSize="12" Foreground="{StaticResource TextSecondary}" Margin="0,3,0,0" TextWrapping="Wrap" />
                                     </StackPanel>
                                 </DockPanel>
                                 <StackPanel x:Name="Task6ModePanel" Margin="0,12,0,2">
@@ -622,12 +622,12 @@
                                         <CheckBox x:Name="StopNvToppsToggle"
                                                   DockPanel.Dock="Right"
                                                   Style="{StaticResource NvToggleSwitch}"
-                                                  AutomationProperties.Name="Also stop _NvTopps"
+                                                  AutomationProperties.Name="Stop _NvTopps too"
                                                   Checked="StopNvToppsToggle_Changed"
                                                   Unchecked="StopNvToppsToggle_Changed" />
                                         <StackPanel Margin="0,0,16,0">
-                                            <TextBlock Text="Also stop _NvTopps" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource TextPrimary}" />
-                                            <TextBlock Text="NVIDIA App's Performance tab uses it. With it stopped, the tab shows N/A for about 10 seconds before the numbers appear." FontSize="12" Foreground="{StaticResource TextSecondary}" Margin="0,2,0,0" TextWrapping="Wrap" />
+                                            <TextBlock Text="Stop _NvTopps too" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource TextPrimary}" />
+                                            <TextBlock Text="On by default, like m_w_h's guide. NVIDIA App's Performance tab then shows N/A for about 10 seconds before the numbers appear; it still works. Turn this off if that bothers you." FontSize="12" Foreground="{StaticResource TextSecondary}" Margin="0,2,0,0" TextWrapping="Wrap" />
                                         </StackPanel>
                                     </DockPanel>
                                 </StackPanel>

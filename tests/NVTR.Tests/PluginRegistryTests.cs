@@ -24,25 +24,36 @@ public sealed class PluginRegistryTests
             TelemetryEngine.EmptyKeysToRemove(Svc + @"\Parameters\Session\_NvGSTPlugin"));
     }
 
-    // NVIDIA App's Performance tab reads its live numbers through _NvTopps. With it stopped the tab shows
-    // dots, then N/A, and only fills in ~10 s later, so it's opt-in.
+    // _NvTopps is in the guide, so it's stopped by default. The only side effect found: NVIDIA App's
+    // Performance tab shows dots, then N/A, and fills in ~10 s later. Users can keep it running.
     [Fact]
-    public void Nvtopps_is_left_alone_by_default()
+    public void Nvtopps_is_stopped_by_default()
+    {
+        Assert.False(new AppSettings().KeepNvTopps);
+        Assert.True(new RunOptions().StopNvTopps);
+    }
+
+    [Fact]
+    public void Keeping_nvtopps_leaves_it_out()
     {
         Assert.Equal(new[] { "_NvGSTPlugin", "_DisplayDriverRAS" }, TelemetryEngine.PluginsToStop(stopNvTopps: false));
     }
 
     [Fact]
-    public void Nvtopps_is_stopped_only_when_asked()
+    public void Stopping_nvtopps_puts_it_back_in_the_list()
     {
         Assert.Equal(new[] { "_NvGSTPlugin", "_NvTopps", "_DisplayDriverRAS" }, TelemetryEngine.PluginsToStop(stopNvTopps: true));
     }
 
+    // 0.0.6 saved "StopNvTopps": false for everyone, since that was its default. That old value
+    // mustn't turn into "keep it running" now.
     [Fact]
-    public void Settings_and_runs_default_to_leaving_nvtopps_alone()
+    public void Settings_saved_by_0_0_6_go_back_to_stopping_nvtopps()
     {
-        Assert.False(new AppSettings().StopNvTopps);
-        Assert.False(new RunOptions().StopNvTopps);
+        var loaded = System.Text.Json.JsonSerializer.Deserialize<AppSettings>(
+            """{ "PluginMode": "DisableLoadOnly", "StopNvTopps": false }""", TelemetryEngine.SettingsJsonOptions)!;
+
+        Assert.False(loaded.KeepNvTopps);
     }
 
     [Theory]
