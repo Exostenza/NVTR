@@ -10,8 +10,19 @@ namespace NvidiaTelemetryReducer
 {
     public partial class App : Application
     {
+        private SingleInstance? _instance;
+
         private void Application_Startup(object sender, StartupEventArgs e)
         {
+            _instance = SingleInstance.TryAcquire(SingleInstance.MutexName);
+            if (_instance == null)
+            {
+                SingleInstance.ActivateOtherInstance();
+                Shutdown();
+                return;
+            }
+            Exit += (_, _) => _instance.Dispose();
+
             // Has to be first: the log, settings and MainWindow's engine field all read these paths.
             string localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
             if (string.IsNullOrWhiteSpace(localAppData))
