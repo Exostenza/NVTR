@@ -10,6 +10,7 @@
 
 - After a run, NVTR says how many changes it made, how many were already set and how many failed. It also warns if a setting isn't where it should be, which usually means NVIDIA moved or renamed it.
 - If the NVIDIA driver changed since the last run, NVTR asks on launch if you want to apply your tasks again.
+- If NVTR gets closed in the middle of a run and NVIDIA's services stay stopped, the next launch offers to start them.
 
 ### Changed
 

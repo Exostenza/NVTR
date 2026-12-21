@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only (with additional terms, see NOTICE)
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.ServiceProcess;
 
 namespace NvidiaTelemetryReducer
@@ -15,6 +16,8 @@ namespace NvidiaTelemetryReducer
         };
 
         private static readonly TimeSpan ServiceWait = TimeSpan.FromSeconds(10);
+
+        private static StoppedServices StoppedByUs => new(DataPaths.StoppedServicesPath, NvidiaServices);
 
         // Every caller gets its own controllers and disposes them. These used to live in one static array that
         // the next caller disposed, so opening the Targets page mid-run killed the controllers the run was using
@@ -54,6 +57,51 @@ namespace NvidiaTelemetryReducer
             }
         }
 
+        // What an earlier run stopped and is still stopped. After a reboot they're usually running again, and one that's
+        // disabled was turned off by somebody, so neither counts.
+        public static List<string> FindLeftStopped()
+        {
+            var names = StoppedByUs.Load();
+            if (names.Count == 0) return names;
+
+            var services = OpenServices(names);
+            try
+            {
+                var left = services.Where(s => NeedsStart(s.Status, s.StartType)).Select(s => s.ServiceName).ToList();
+                if (left.Count == 0) StoppedByUs.Clear();
+                return left;
+            }
+            finally
+            {
+                DisposeAll(services);
+            }
+        }
+
+        internal static bool NeedsStart(ServiceControllerStatus status, ServiceStartMode startType) =>
+            status is ServiceControllerStatus.Stopped or ServiceControllerStatus.StopPending &&
+            startType != ServiceStartMode.Disabled;
+
+        public static void ForgetLeftStopped() => StoppedByUs.Clear();
+
+        // Before the stop, so there's no moment where a kill leaves them stopped and nobody knows.
+        private static void Remember(string name, Action<string, LogSeverity> log)
+        {
+            try
+            {
+                StoppedByUs.Add(new[] { name });
+            }
+            catch (Exception ex)
+            {
+                log($"[WARN] Couldn't write down that {name} was stopped: {ex.Message}", LogSeverity.Warning);
+            }
+        }
+
+        private static void Forget(string name)
+        {
+            // Worst case the next launch looks at the service, sees it running and clears the file.
+            try { StoppedByUs.Remove(name); } catch { }
+        }
+
         // Returns every service we sent a stop to, even if it hadn't finished stopping yet:
         // it will stop eventually and whoever stopped it has to start it again.
         public static List<string> StopNvidiaServices(Action<string, LogSeverity> log)
@@ -80,6 +128,7 @@ namespace NvidiaTelemetryReducer
                         }
 
                         log($"[SVC] Stopping {svc.ServiceName} (running services can lock files)...", LogSeverity.Info);
+                        Remember(svc.ServiceName, log);
                         svc.Stop();
                         stoppedNames.Add(svc.ServiceName);
 
@@ -153,6 +202,7 @@ namespace NvidiaTelemetryReducer
                         if (svc.Status != ServiceControllerStatus.Stopped && svc.Status != ServiceControllerStatus.StopPending)
                         {
                             log($"[SVC] Stopping {svc.ServiceName}...", LogSeverity.Info);
+                            Remember(svc.ServiceName, log);
                             svc.Stop();
                         }
                     }
@@ -180,6 +230,7 @@ namespace NvidiaTelemetryReducer
                 if (svc.Status == ServiceControllerStatus.Running)
                 {
                     log($"[SVC] {svc.ServiceName} is already running.", LogSeverity.Info);
+                    Forget(svc.ServiceName);
                     return true;
                 }
 
@@ -199,6 +250,7 @@ namespace NvidiaTelemetryReducer
                 if (WaitFor(svc, ServiceControllerStatus.Running, ServiceWait))
                 {
                     log($"[SVC] {svc.ServiceName} {successText}.", LogSeverity.Success);
+                    Forget(svc.ServiceName);
                     return true;
                 }
 
