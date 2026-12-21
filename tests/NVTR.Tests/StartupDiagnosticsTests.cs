@@ -19,7 +19,7 @@ public sealed class StartupDiagnosticsTests : IDisposable
 
         var lines = TelemetryEngine.BuildStartupDiagnostics(_tmp.Path, ledger);
 
-        Assert.Contains(lines, l => l.Contains(TelemetryEngine.AppVersion));
+        Assert.Contains(lines, l => l.Contains(AppInfo.AppVersion));
         Assert.Contains(lines, l => l.StartsWith("OS: ", StringComparison.Ordinal) && l.Contains("Runtime: "));
         Assert.Contains(lines, l => l.StartsWith("Admin: ", StringComparison.Ordinal) && l.Contains($"DataRoot: {_tmp.Path}"));
         Assert.Contains("Ledger: 1 pending change(s) across 1 session(s), 1 reverted.", lines);
@@ -78,6 +78,6 @@ public sealed class StartupDiagnosticsTests : IDisposable
         string info = typeof(TelemetryEngine).Assembly
             .GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion;
 
-        Assert.Equal(TelemetryEngine.AppVersion, "v" + info.Split('+')[0]);
+        Assert.Equal(AppInfo.AppVersion, "v" + info.Split('+')[0]);
     }
 }

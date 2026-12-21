@@ -51,7 +51,7 @@ public sealed class PluginRegistryTests
     public void Settings_saved_by_0_0_6_go_back_to_stopping_nvtopps()
     {
         var loaded = System.Text.Json.JsonSerializer.Deserialize<AppSettings>(
-            """{ "PluginMode": "DisableLoadOnly", "StopNvTopps": false }""", TelemetryEngine.SettingsJsonOptions)!;
+            """{ "PluginMode": "DisableLoadOnly", "StopNvTopps": false }""", SettingsStore.SettingsJsonOptions)!;
 
         Assert.False(loaded.KeepNvTopps);
     }

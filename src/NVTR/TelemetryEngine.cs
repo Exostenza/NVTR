@@ -7,11 +7,8 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
-using System.Security.Principal;
 using System.ServiceProcess;
 using System.Text;
-using System.Text.Json;
-using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using Microsoft.Win32;
 
@@ -19,25 +16,6 @@ namespace NvidiaTelemetryReducer
 {
     internal sealed class TelemetryEngine
     {
-        public const string AppName = "NVTR Exostenza Edition™";
-        public const string AppVersion = "v0.0.6.1";
-        public const string GitHubUrl = "https://github.com/NVTR-Dev/NVTR";
-        public const string Developers = "Exostenza and Brian (indep-arg)";
-        public const string InfoCredit = "m_w_h";
-        public const string Guru3DUrl = "https://forums.guru3d.com/threads/nvidia-telemetry-logging-reducer.462827/";
-        public const string SourceCreditUrl = "https://www.reddit.com/r/nvidia/comments/1ya4riv/game_ready_studio_driver_62147_faqdiscussion/19u49wxxko6w2/";
-
-        private const long MaxLogFileBytes = 2 * 1024 * 1024;
-        private static readonly object LogLock = new();
-
-        internal static readonly JsonSerializerOptions SettingsJsonOptions = new()
-        {
-            WriteIndented = true,
-            ReadCommentHandling = JsonCommentHandling.Skip,
-            AllowTrailingCommas = true,
-            Converters = { new JsonStringEnumConverter() }
-        };
-
         public static readonly string[] NvidiaServices =
         {
             "NVDisplay.ContainerLocalSystem",
@@ -85,7 +63,7 @@ namespace NvidiaTelemetryReducer
         public string BackupRoot { get; }
         public string SessionBackup { get; }
 
-        public List<TaskItem> Tasks { get; } = CreateDefaultTasks();
+        public List<TaskItem> Tasks { get; } = TaskCatalog.CreateDefaultTasks();
 
         public LedgerStore Ledger { get; }
 
@@ -125,7 +103,7 @@ namespace NvidiaTelemetryReducer
             _enterTrustedInstaller = enterTrustedInstaller ?? TrustedInstallerScope.TryEnter;
             _undoTargets = undoTargets ?? DefaultUndoTargets;
             _driverStoreRoot = Path.GetFullPath(driverStoreRoot ?? Path.Combine(Environment.SystemDirectory, "DriverStore", "FileRepository"));
-            _isAdmin = isAdmin ?? IsAdmin;
+            _isAdmin = isAdmin ?? Elevation.IsAdmin;
             _hive = hive ?? Registry.LocalMachine;
         }
 
@@ -180,124 +158,9 @@ namespace NvidiaTelemetryReducer
             }
         }
 
-        public static string GetAppDataDir() => DataPaths.DataRoot;
-
-        public static string GetSettingsFilePath() => Path.Combine(GetAppDataDir(), "settings.json");
-
-        public static string GetDefaultLogFilePath() => Path.Combine(GetAppDataDir(), "nvtr.log");
-
-        public static Dictionary<string, bool> GetDefaultTaskEnabledMap() => new()
-        {
-            ["1"]  = true,
-            ["2"]  = true,
-            ["3"]  = true,
-            ["4"]  = true,
-            ["5"]  = false,
-            ["6"]  = true,  // Default: ON with DisableLoadOnly
-            ["7"]  = false,
-            ["9"]  = true,
-            ["10"] = true
-        };
-
-        public static List<TaskItem> CreateDefaultTasks() => new()
-        {
-            new() { Id = "1",  ScopeTag = "[PRE/POST]",  Name = "CONF files: Replace \"LogLevel\": 1-6 -> 0",                                Enabled = true,  RequiresAdmin = false },
-            new() { Id = "2",  ScopeTag = "[PRE/POST]",  Name = "JSON files: Insert \"logLevel\": 0 & replace \"LogLevel\": 1-6 -> 0",       Enabled = true,  RequiresAdmin = false },
-            new() { Id = "3",  ScopeTag = "[PRE/POST]",  Name = "NVI files: Replace \"LogLevel\" value=\"1-6\" -> \"0\"",                    Enabled = true,  RequiresAdmin = false },
-            new() { Id = "4",  ScopeTag = "[PRE/POST]",  Name = "arguments.txt: Replace -l <1-6> -> -l 0",                                   Enabled = true,  RequiresAdmin = true  },
-            new() { Id = "5",  ScopeTag = "[POST-ONLY]", Name = "NVIDIA App MCP Server: Remove McpServerPlugin.dll & NvAppMcpServer.exe",    Enabled = false, RequiresAdmin = true,  IsPostInstallOnly = true },
-            new() { Id = "6",  ScopeTag = "[POST-ONLY]", Name = "Driver Telemetry Plugins: DisableLoad reg / delete optional DLLs",          Enabled = true,  RequiresAdmin = true,  IsPostInstallOnly = true },
-            new() { Id = "7",  ScopeTag = "[PRE-ONLY]",  Name = "INF files: Patch LogLevel, missing Watchdog LogLevel & -r -l # -p",         Enabled = false, RequiresAdmin = false, IsPreInstallOnly = true  },
-            new() { Id = "9",  ScopeTag = "[POST-ONLY]", Name = "Post-install Registry: NvcDispCorePlugin & Watchdog LogLevel=0",            Enabled = true,  RequiresAdmin = true,  IsPostInstallOnly = true },
-            new() { Id = "10", ScopeTag = "[PRE/POST]",  Name = "NvTelemetry.json: Replace prod.otel.kaizen.nvidia.com -> 0.0.0.0",          Enabled = true,  RequiresAdmin = true  }
-        };
-
-        public static AppSettings LoadSettings(out bool existedOnDisk, out string? warning)
-        {
-            existedOnDisk = false;
-            warning = null;
-            string path = GetSettingsFilePath();
-
-            if (!File.Exists(path))
-            {
-                return new AppSettings();
-            }
-
-            existedOnDisk = true;
-            try
-            {
-                string json = File.ReadAllText(path, Encoding.UTF8);
-                var loaded = JsonSerializer.Deserialize<AppSettings>(json, SettingsJsonOptions);
-                if (loaded == null)
-                {
-                    warning = $"Settings file '{path}' was empty; loaded defaults.";
-                    TryAppendRawLogLine($"[WARN] {warning}");
-                    return new AppSettings();
-                }
-
-                var defaults = GetDefaultTaskEnabledMap();
-                loaded.TaskEnabledStates ??= new Dictionary<string, bool>();
-                foreach (var kv in defaults)
-                {
-                    if (!loaded.TaskEnabledStates.ContainsKey(kv.Key))
-                    {
-                        loaded.TaskEnabledStates[kv.Key] = kv.Value;
-                    }
-                }
-
-                loaded.PreInstallPath ??= "";
-                if (!Enum.IsDefined(loaded.Scope))
-                {
-                    loaded.Scope = TargetScope.AfterInstallOnly;
-                }
-                if (!Enum.IsDefined(loaded.PluginMode))
-                {
-                    loaded.PluginMode = PluginCleanupMode.DisableLoadOnly;
-                }
-
-                return loaded;
-            }
-            catch (Exception ex)
-            {
-                warning = $"Failed to load settings from '{path}': {ex.Message}. Defaults were loaded.";
-                TryAppendRawLogLine($"[WARN] {warning}");
-                return new AppSettings();
-            }
-        }
-
-        public static bool SaveSettings(AppSettings settings, out string? error)
-        {
-            error = null;
-            string path = GetSettingsFilePath();
-            string tempPath = path + ".tmp";
-
-            try
-            {
-                string dir = Path.GetDirectoryName(path) ?? GetAppDataDir();
-                Directory.CreateDirectory(dir);
-
-                settings.LastAppVersion = AppVersion;
-                string json = JsonSerializer.Serialize(settings, SettingsJsonOptions);
-                File.WriteAllText(tempPath, json, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
-                File.Move(tempPath, path, overwrite: true);
-                return true;
-            }
-            catch (Exception ex)
-            {
-                error = $"Failed to save settings to '{path}': {ex.Message}";
-                TryAppendRawLogLine($"[WARN] {error}");
-                try
-                {
-                    if (File.Exists(tempPath)) File.Delete(tempPath);
-                }
-                catch { }
-                return false;
-            }
-        }
-
         public void ApplyTaskStates(Dictionary<string, bool> states)
         {
-            var defaults = GetDefaultTaskEnabledMap();
+            var defaults = TaskCatalog.GetDefaultTaskEnabledMap();
             foreach (var task in Tasks)
             {
                 if (states.TryGetValue(task.Id, out bool saved))
@@ -313,65 +176,12 @@ namespace NvidiaTelemetryReducer
 
         public void ApplyBasicDefaults()
         {
-            ApplyTaskStates(GetDefaultTaskEnabledMap());
+            ApplyTaskStates(TaskCatalog.GetDefaultTaskEnabledMap());
         }
 
         public Dictionary<string, bool> SnapshotTaskStates()
         {
             return Tasks.ToDictionary(t => t.Id, t => t.Enabled);
-        }
-
-        public static void TryAppendRawLogLine(string message)
-        {
-            try
-            {
-                lock (LogLock)
-                {
-                    string logPath = GetDefaultLogFilePath();
-                    string dir = Path.GetDirectoryName(logPath) ?? GetAppDataDir();
-                    Directory.CreateDirectory(dir);
-
-                    var info = new FileInfo(logPath);
-                    if (info.Exists && info.Length > MaxLogFileBytes)
-                    {
-                        string oldPath = Path.Combine(dir, "nvtr.old.log");
-                        File.Move(logPath, oldPath, overwrite: true);
-                    }
-
-                    string stamp = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
-                    File.AppendAllText(logPath, $"[{stamp}] {message}{Environment.NewLine}",
-                        new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
-                }
-            }
-            catch
-            {
-                // Logging must never crash the application.
-            }
-        }
-
-        public static void TryAppendCrashLog(string source, Exception ex)
-        {
-            var sb = new StringBuilder();
-            sb.AppendLine(CultureInfo.InvariantCulture, $"[ERROR] Unhandled exception in {source}: {ex.GetType().FullName}: {ex.Message}");
-            if (!string.IsNullOrWhiteSpace(ex.StackTrace))
-            {
-                sb.AppendLine(ex.StackTrace);
-            }
-
-            Exception? inner = ex.InnerException;
-            int depth = 1;
-            while (inner != null && depth <= 5)
-            {
-                sb.AppendLine(CultureInfo.InvariantCulture, $"  Inner[{depth}] {inner.GetType().FullName}: {inner.Message}");
-                if (!string.IsNullOrWhiteSpace(inner.StackTrace))
-                {
-                    sb.AppendLine(inner.StackTrace);
-                }
-                inner = inner.InnerException;
-                depth++;
-            }
-
-            TryAppendRawLogLine(sb.ToString().TrimEnd());
         }
 
         public static string ScrubSensitivePaths(string input)
@@ -416,12 +226,12 @@ namespace NvidiaTelemetryReducer
 
             var sb = new StringBuilder();
             sb.AppendLine("================================================================================");
-            sb.AppendLine(CultureInfo.InvariantCulture, $"{AppName} {AppVersion} — Issue Diagnostic Report");
+            sb.AppendLine(CultureInfo.InvariantCulture, $"{AppInfo.AppName} {AppInfo.AppVersion} — Issue Diagnostic Report");
             sb.AppendLine("================================================================================");
             sb.AppendLine(CultureInfo.InvariantCulture, $"Generated (24h):   {DateTimeOffset.Now:yyyy-MM-dd HH:mm:ss zzz}");
-            sb.AppendLine(CultureInfo.InvariantCulture, $"App Version:       {AppVersion}");
-            sb.AppendLine(CultureInfo.InvariantCulture, $"GitHub:            {GitHubUrl}");
-            sb.AppendLine(CultureInfo.InvariantCulture, $"Guru3D Thread:     {Guru3DUrl}");
+            sb.AppendLine(CultureInfo.InvariantCulture, $"App Version:       {AppInfo.AppVersion}");
+            sb.AppendLine(CultureInfo.InvariantCulture, $"GitHub:            {AppInfo.GitHubUrl}");
+            sb.AppendLine(CultureInfo.InvariantCulture, $"Guru3D Thread:     {AppInfo.Guru3DUrl}");
             sb.AppendLine(CultureInfo.InvariantCulture, $"Username Scrubbed: {(scrubUserPaths ? "YES" : "NO")}");
             sb.AppendLine();
 
@@ -439,7 +249,7 @@ namespace NvidiaTelemetryReducer
             sb.AppendLine(CultureInfo.InvariantCulture, $"64-bit OS / Proc:  {Environment.Is64BitOperatingSystem} / {Environment.Is64BitProcess}");
             sb.AppendLine(CultureInfo.InvariantCulture, $"Runtime:           {RuntimeInformation.FrameworkDescription}");
             sb.AppendLine(CultureInfo.InvariantCulture, $"Process Arch:      {RuntimeInformation.ProcessArchitecture}");
-            sb.AppendLine(CultureInfo.InvariantCulture, $"Admin Privileges:  {(IsAdmin() ? "YES" : "NO")}");
+            sb.AppendLine(CultureInfo.InvariantCulture, $"Admin Privileges:  {(Elevation.IsAdmin() ? "YES" : "NO")}");
             sb.AppendLine(CultureInfo.InvariantCulture, $"App Directory:     {MaybeScrub(AppContext.BaseDirectory)}");
             sb.AppendLine();
 
@@ -464,7 +274,7 @@ namespace NvidiaTelemetryReducer
             }
             sb.AppendLine();
 
-            string settingsPath = GetSettingsFilePath();
+            string settingsPath = SettingsStore.GetSettingsFilePath();
             sb.AppendLine("--- SAVED SETTINGS FILE ---");
             sb.AppendLine(CultureInfo.InvariantCulture, $"Path:   {MaybeScrub(settingsPath)}");
             sb.AppendLine(CultureInfo.InvariantCulture, $"Exists: {(File.Exists(settingsPath) ? "YES" : "NO")}");
@@ -535,7 +345,7 @@ namespace NvidiaTelemetryReducer
             sb.AppendLine(string.IsNullOrWhiteSpace(sessionLogText) ? "(empty)" : MaybeScrub(sessionLogText.TrimEnd()));
             sb.AppendLine();
 
-            string logPath = GetDefaultLogFilePath();
+            string logPath = LogFile.GetDefaultLogFilePath();
             sb.AppendLine(CultureInfo.InvariantCulture, $"--- PERSISTENT LOG FILE TAIL (last 200 lines): {MaybeScrub(logPath)} ---");
             if (File.Exists(logPath))
             {
@@ -587,7 +397,7 @@ namespace NvidiaTelemetryReducer
             var ledger = new LedgerStore(DataPaths.LedgerPath);
             foreach (string line in BuildStartupDiagnostics(DataPaths.DataRoot, ledger))
             {
-                TryAppendRawLogLine(line);
+                LogFile.TryAppendRawLogLine(line);
             }
             return ledger.LastSetAside;
         }
@@ -600,11 +410,11 @@ namespace NvidiaTelemetryReducer
         {
             var lines = new List<string>
             {
-                $"=== {AppName} {AppVersion} started ===",
-                $"Developers: {Developers} | Technical information: {InfoCredit}",
-                $"Source: {GitHubUrl}",
+                $"=== {AppInfo.AppName} {AppInfo.AppVersion} started ===",
+                $"Developers: {AppInfo.Developers} | Technical information: {AppInfo.InfoCredit}",
+                $"Source: {AppInfo.GitHubUrl}",
                 $"OS: {ReadWindowsBuildInfo()} | Runtime: {RuntimeInformation.FrameworkDescription} | Arch: {RuntimeInformation.ProcessArchitecture}",
-                $"Admin: {IsAdmin()} | DataRoot: {dataRoot} | Culture: {CultureInfo.CurrentCulture.Name}"
+                $"Admin: {Elevation.IsAdmin()} | DataRoot: {dataRoot} | Culture: {CultureInfo.CurrentCulture.Name}"
             };
 
             try
@@ -730,13 +540,6 @@ namespace NvidiaTelemetryReducer
             }
         }
 
-        public static bool IsAdmin()
-        {
-            using var identity = WindowsIdentity.GetCurrent();
-            var principal = new WindowsPrincipal(identity);
-            return principal.IsInRole(WindowsBuiltInRole.Administrator);
-        }
-
         // By prefix against the real DriverStore, both as written and where the path really lands: a path that
         // merely contains "\System32\DriverStore\..." (say, under a user-writable NVIDIA folder), or one whose
         // junction leads into or out of DriverStore, must never get TrustedInstaller rights.
@@ -854,7 +657,7 @@ namespace NvidiaTelemetryReducer
         public static List<string> StopNvidiaServices(Action<string, LogSeverity> log)
         {
             var stoppedNames = new List<string>();
-            if (!IsAdmin())
+            if (!Elevation.IsAdmin())
             {
                 log("Administrator privileges are required to stop Windows services.", LogSeverity.Warning);
                 return stoppedNames;
@@ -904,7 +707,7 @@ namespace NvidiaTelemetryReducer
         // True only if every target service ended up running.
         public static bool StartNvidiaServices(Action<string, LogSeverity> log, IEnumerable<string>? serviceNames = null)
         {
-            if (!IsAdmin())
+            if (!Elevation.IsAdmin())
             {
                 log("Administrator privileges are required to start Windows services.", LogSeverity.Warning);
                 return false;
@@ -931,7 +734,7 @@ namespace NvidiaTelemetryReducer
 
         public static void RestartNvidiaServices(Action<string, LogSeverity> log)
         {
-            if (!IsAdmin())
+            if (!Elevation.IsAdmin())
             {
                 log("Administrator privileges are required to restart Windows services.", LogSeverity.Warning);
                 return;
@@ -1048,13 +851,13 @@ namespace NvidiaTelemetryReducer
 
             var roots = GetActiveRoots();
 
-            log($"Session started — {AppName} {AppVersion} (Scope: {options.Scope}, Task #6 Mode: {options.PluginMode}, _NvTopps: {(options.StopNvTopps ? "stopped" : "kept running")})", LogSeverity.Header);
+            log($"Session started — {AppInfo.AppName} {AppInfo.AppVersion} (Scope: {options.Scope}, Task #6 Mode: {options.PluginMode}, _NvTopps: {(options.StopNvTopps ? "stopped" : "kept running")})", LogSeverity.Header);
             log($"Backup directory: {SessionBackup}", LogSeverity.Info);
 
             bool touchLiveSystem = options.Scope is TargetScope.AfterInstallOnly or TargetScope.Both;
             List<string> stoppedServices = new();
 
-            if (touchLiveSystem && IsAdmin())
+            if (touchLiveSystem && Elevation.IsAdmin())
             {
                 // Running NVIDIA services can lock driver/container files during modification.
                 stoppedServices = StopNvidiaServices(log);
@@ -1403,7 +1206,7 @@ namespace NvidiaTelemetryReducer
         {
             bool touchesLiveSystem = Ledger.Load().Changes.Any(c => !c.Reverted && c.IsLiveSystem);
             List<string> stoppedServices = new();
-            if (touchesLiveSystem && IsAdmin())
+            if (touchesLiveSystem && Elevation.IsAdmin())
             {
                 // Same reason as apply: the containers keep some of these files locked.
                 stoppedServices = StopNvidiaServices(log);

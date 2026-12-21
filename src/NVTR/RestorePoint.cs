@@ -32,9 +32,9 @@ namespace NvidiaTelemetryReducer
         public static RestorePointResult Create(Action<string, LogSeverity> log)
         {
             string ts = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
-            string description = $"NVIDIA Telemetry Reducer {TelemetryEngine.AppVersion} ({ts})";
+            string description = $"NVIDIA Telemetry Reducer {AppInfo.AppVersion} ({ts})";
 
-            if (!TelemetryEngine.IsAdmin())
+            if (!Elevation.IsAdmin())
             {
                 const string msg = "Administrator privileges are required to create a system restore point.";
                 log($"[RP] {msg}", LogSeverity.Error);

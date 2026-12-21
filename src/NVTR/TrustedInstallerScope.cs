@@ -119,7 +119,7 @@ namespace NvidiaTelemetryReducer
         internal static TrustedInstallerScope TryEnter(Action<string, LogSeverity> log, Func<string, Process?> findProcess)
         {
             var scope = new TrustedInstallerScope { _log = log };
-            if (!TelemetryEngine.IsAdmin())
+            if (!Elevation.IsAdmin())
             {
                 log("[TI] Administrator privileges are required to elevate to TrustedInstaller.", LogSeverity.Warning);
                 return scope;

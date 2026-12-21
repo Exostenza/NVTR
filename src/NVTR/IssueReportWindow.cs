@@ -45,7 +45,7 @@ namespace NvidiaTelemetryReducer
             _activePluginMode = activePluginMode;
             _sessionLogText = sessionLogText;
 
-            Title = $"Report Issue — {TelemetryEngine.AppName} {TelemetryEngine.AppVersion}";
+            Title = $"Report Issue — {AppInfo.AppName} {AppInfo.AppVersion}";
             Width = 640;
             Height = 520;
             MinWidth = 520;
@@ -96,7 +96,7 @@ namespace NvidiaTelemetryReducer
 
             body.Children.Add(new TextBlock
             {
-                Text = $"Makes a .txt with your NVTR version, Windows and .NET info, your settings, this session's log and the last 200 lines of nvtr.log. Attach it to a GitHub issue ({TelemetryEngine.GitHubUrl}) or post it in the Guru3D thread.",
+                Text = $"Makes a .txt with your NVTR version, Windows and .NET info, your settings, this session's log and the last 200 lines of nvtr.log. Attach it to a GitHub issue ({AppInfo.GitHubUrl}) or post it in the Guru3D thread.",
                 FontSize = 12,
                 Foreground = (Brush)FindResource("TextSecondary"),
                 TextWrapping = TextWrapping.Wrap,
@@ -236,7 +236,7 @@ namespace NvidiaTelemetryReducer
             {
                 Title = "Save NVTR Issue Diagnostic Report",
                 Filter = "Text Files (*.txt)|*.txt|All Files (*.*)|*.*",
-                FileName = $"NVTR_IssueReport_{TelemetryEngine.AppVersion}_{DateTime.Now.ToString("yyyyMMdd_HHmmss", CultureInfo.InvariantCulture)}.txt"
+                FileName = $"NVTR_IssueReport_{AppInfo.AppVersion}_{DateTime.Now.ToString("yyyyMMdd_HHmmss", CultureInfo.InvariantCulture)}.txt"
             };
 
             string desktop = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
@@ -252,7 +252,7 @@ namespace NvidiaTelemetryReducer
                 string report = GenerateReport();
                 File.WriteAllText(dlg.FileName, report, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
                 SavedReportPath = dlg.FileName;
-                TelemetryEngine.TryAppendRawLogLine($"[INFO] Issue diagnostic report exported: {dlg.FileName}");
+                LogFile.TryAppendRawLogLine($"[INFO] Issue diagnostic report exported: {dlg.FileName}");
 
                 var open = MessageBox.Show(this,
                     $"Saved to:\n{dlg.FileName}\n\nShow it in Explorer?",

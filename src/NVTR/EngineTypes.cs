@@ -41,13 +41,13 @@ namespace NvidiaTelemetryReducer
     internal sealed class AppSettings
     {
         public string SettingsSchemaVersion { get; set; } = "1";
-        public string LastAppVersion { get; set; } = TelemetryEngine.AppVersion;
+        public string LastAppVersion { get; set; } = AppInfo.AppVersion;
         public TargetScope Scope { get; set; } = TargetScope.AfterInstallOnly;
         public string PreInstallPath { get; set; } = "";
         public PluginCleanupMode PluginMode { get; set; } = PluginCleanupMode.DisableLoadOnly;
         // Named Keep (not Stop) so the "StopNvTopps": false that 0.0.6 saved for everyone is just ignored.
         public bool KeepNvTopps { get; set; }
-        public Dictionary<string, bool> TaskEnabledStates { get; set; } = TelemetryEngine.GetDefaultTaskEnabledMap();
+        public Dictionary<string, bool> TaskEnabledStates { get; set; } = TaskCatalog.GetDefaultTaskEnabledMap();
     }
 
     internal sealed class RunOptions
