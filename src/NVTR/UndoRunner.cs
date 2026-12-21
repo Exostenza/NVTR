@@ -186,14 +186,15 @@ namespace NvidiaTelemetryReducer
                 {
                     File.SetAttributes(target, attrs & ~FileAttributes.ReadOnly);
                 }
+                FileWrites.Overwrite(target, backupBytes, File.ReadAllBytes(target));
             }
             else
             {
                 string? parent = Path.GetDirectoryName(target);
                 if (!string.IsNullOrEmpty(parent)) Directory.CreateDirectory(parent);
+                FileWrites.Create(target, backupBytes);
             }
 
-            File.WriteAllBytes(target, backupBytes);
             if (entry.OriginalAttributes.HasValue)
             {
                 try { File.SetAttributes(target, entry.OriginalAttributes.Value); } catch { }

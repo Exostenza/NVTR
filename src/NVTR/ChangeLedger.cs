@@ -8,6 +8,7 @@ using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Threading;
 using Microsoft.Win32;
 
 namespace NvidiaTelemetryReducer
@@ -93,6 +94,8 @@ namespace NvidiaTelemetryReducer
         // Where the last damaged ledger was parked, null if nothing was. Stays set until the app restarts.
         public string? LastSetAside { get; private set; }
 
+        internal Action WaitBeforeRetry { get; init; } = () => Thread.Sleep(50);
+
         public LedgerStore(string path) => Path = path;
 
         public ChangeLedger Load()
@@ -126,6 +129,16 @@ namespace NvidiaTelemetryReducer
                 target.RevertedAtLocal = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff", CultureInfo.InvariantCulture);
                 target.Note = note;
                 SaveUnlocked(ledger);
+            }
+        }
+
+        // For an entry whose change didn't happen after all.
+        public void Discard(long sequence)
+        {
+            lock (_lock)
+            {
+                var ledger = LoadUnlocked();
+                if (ledger.Changes.RemoveAll(c => c.Sequence == sequence) > 0) SaveUnlocked(ledger);
             }
         }
 
@@ -199,7 +212,20 @@ namespace NvidiaTelemetryReducer
                 stream.Write(bytes, 0, bytes.Length);
                 stream.Flush(flushToDisk: true);
             }
-            File.Move(tmp, Path, overwrite: true);
+
+            // An antivirus or a backup tool can hold it for a moment right after the last save.
+            for (int attempt = 1; ; attempt++)
+            {
+                try
+                {
+                    File.Move(tmp, Path, overwrite: true);
+                    return;
+                }
+                catch (Exception ex) when (attempt < 5 && ex is (IOException or UnauthorizedAccessException))
+                {
+                    WaitBeforeRetry();
+                }
+            }
         }
     }
 
