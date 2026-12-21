@@ -40,6 +40,7 @@ namespace NvidiaTelemetryReducer
         private bool _ledgerWarningShown;
         private readonly bool _checkOldHistory;
         private readonly string? _lastVersion;
+        private string? _lastDriver;
 
         // Set by App when the startup diagnostics found changes.json damaged and parked it.
         internal string? StartupLedgerSetAside { get; set; }
@@ -100,6 +101,7 @@ namespace NvidiaTelemetryReducer
             _scope = saved.Scope;
             _pluginMode = saved.PluginMode;
             _stopNvTopps = !saved.KeepNvTopps;
+            _lastDriver = saved.LastDriver;
             PreInstallPathBox.Text = saved.PreInstallPath;
 
             if (!string.IsNullOrWhiteSpace(initialPreInstallPath) && Directory.Exists(initialPreInstallPath))
@@ -186,7 +188,7 @@ namespace NvidiaTelemetryReducer
             }
             if (message == null)
             {
-                if (_checkOldHistory) _ = Dispatcher.BeginInvoke(OfferCleanStart);
+                _ = Dispatcher.BeginInvoke(_checkOldHistory ? OfferCleanStart : OfferReapply);
                 return;
             }
 
@@ -235,6 +237,32 @@ namespace NvidiaTelemetryReducer
             {
                 AppendLog($"[WARN] Couldn't check the changes from the older version: {ex.Message}", LogSeverity.Warning);
                 LogFile.TryAppendCrashLog("OfferCleanStart", ex);
+            }
+        }
+
+        private async void OfferReapply()
+        {
+            if (_isBusy) return;
+            try
+            {
+                string? driver = SystemInfo.ReadNvidiaDriverVersion();
+                if (DriverUpdate.Question(_lastDriver, driver, DriverUpdate.TasksToReapply(_engine.Tasks)) is not { } question) return;
+
+                AppendLog($"NVIDIA driver changed since the last run: {_lastDriver} -> {driver}.", LogSeverity.Info);
+                var answer = MessageBox.Show(this, question, "NVIDIA driver changed", MessageBoxButton.YesNo, MessageBoxImage.Question);
+                if (answer == MessageBoxResult.Yes)
+                {
+                    // A finished run saves the new driver. If this one gets cancelled, it asks again next time.
+                    await ExecuteSelectedTasksAsync("Reapply", reapply: true);
+                    return;
+                }
+                _lastDriver = driver;
+                SaveSettings();
+            }
+            catch (Exception ex)
+            {
+                AppendLog($"[WARN] Couldn't offer to apply your tasks again: {ex.Message}", LogSeverity.Warning);
+                LogFile.TryAppendCrashLog("OfferReapply", ex);
             }
         }
 
@@ -303,6 +331,7 @@ namespace NvidiaTelemetryReducer
                 PreInstallPath = PreInstallPathBox.Text.Trim().Trim('"'),
                 PluginMode = _pluginMode,
                 KeepNvTopps = !_stopNvTopps,
+                LastDriver = _lastDriver,
                 TaskEnabledStates = _engine.SnapshotTaskStates()
             };
 
@@ -753,10 +782,7 @@ namespace NvidiaTelemetryReducer
                 return;
             }
 
-            if (await ExecuteSelectedTasksAsync("Basic Mode") is { } counts)
-            {
-                ShowBasicResult($"Last run at {TimeNow()}: {counts}.", counts.HasProblems ? "AccentWarn" : "NvGreen");
-            }
+            await ExecuteSelectedTasksAsync("Basic Mode");
         }
 
         private void ShowBasicResult(string text, string brushKey)
@@ -782,15 +808,18 @@ namespace NvidiaTelemetryReducer
             ? ex.Message + "\n\nClose and reopen NVTR before doing anything else."
             : ex.Message;
 
-        // null if it didn't get to run, or stopped halfway.
-        private async Task<RunCounts?> ExecuteSelectedTasksAsync(string sourceLabel)
+        // reapply only touches what's installed, even if the saved scope points at an extracted installer.
+        private async Task ExecuteSelectedTasksAsync(string sourceLabel, bool reapply = false)
         {
-            var selected = _engine.Tasks.Where(t => t.Enabled).ToList();
+            var scope = reapply ? TargetScope.AfterInstallOnly : _scope;
+            var selected = reapply
+                ? DriverUpdate.TasksToReapply(_engine.Tasks)
+                : _engine.Tasks.Where(t => t.Enabled).ToList();
             if (selected.Count == 0)
             {
                 MessageBox.Show(this, "Turn on at least one task first.", "Nothing selected",
                     MessageBoxButton.OK, MessageBoxImage.Information);
-                return null;
+                return;
             }
 
             // Checked here so nobody answers all the other questions first. Execute checks it again.
@@ -798,18 +827,18 @@ namespace NvidiaTelemetryReducer
             {
                 AppendLog("[ERROR] Not running: " + newer, LogSeverity.Error);
                 MessageBox.Show(this, newer, "Newer NVTR needed", MessageBoxButton.OK, MessageBoxImage.Warning);
-                return null;
+                return;
             }
 
             string prePath = PreInstallPathBox.Text.Trim().Trim('"');
-            if (_scope == TargetScope.PreInstallOnly && (string.IsNullOrWhiteSpace(prePath) || !Directory.Exists(prePath)))
+            if (scope == TargetScope.PreInstallOnly && (string.IsNullOrWhiteSpace(prePath) || !Directory.Exists(prePath)))
             {
                 MessageBox.Show(this, "Pick the extracted installer folder first, Pre-Install Only needs it.",
                     "No folder picked", MessageBoxButton.OK, MessageBoxImage.Warning);
-                return null;
+                return;
             }
 
-            if (_scope is TargetScope.PreInstallOnly or TargetScope.Both &&
+            if (scope is TargetScope.PreInstallOnly or TargetScope.Both &&
                 !string.IsNullOrWhiteSpace(prePath) && Directory.Exists(prePath))
             {
                 // Reads the DriverStore folder list, so off the UI thread.
@@ -820,28 +849,28 @@ namespace NvidiaTelemetryReducer
                     MessageBox.Show(this,
                         $"That folder can't be used: {refusal}. Pick the folder you extracted the NVIDIA installer to.",
                         "Wrong folder", MessageBoxButton.OK, MessageBoxImage.Warning);
-                    return null;
+                    return;
                 }
             }
 
             bool needsAdmin = selected.Any(t =>
-                t.RequiresAdmin && (_scope != TargetScope.PreInstallOnly || t.IsPostInstallOnly));
+                t.RequiresAdmin && (scope != TargetScope.PreInstallOnly || t.IsPostInstallOnly));
 
             if (needsAdmin && !Elevation.IsAdmin())
             {
                 MessageBox.Show(this,
                     "Some of the selected tasks need admin rights. Run NVTR as administrator, or turn off the post-install and registry tasks.",
                     "Admin rights needed", MessageBoxButton.OK, MessageBoxImage.Warning);
-                return null;
+                return;
             }
 
-            if (_scope != TargetScope.PreInstallOnly && !await WaitForNvidiaAppsClosedAsync())
+            if (scope != TargetScope.PreInstallOnly && !await WaitForNvidiaAppsClosedAsync())
             {
-                return null;
+                return;
             }
 
             // Pre-install only edits an extracted folder, a restore point wouldn't cover anything there.
-            if (!_restorePointCreated && _scope != TargetScope.PreInstallOnly)
+            if (!_restorePointCreated && scope != TargetScope.PreInstallOnly)
             {
                 var ask = MessageBox.Show(this,
                     "Create a restore point first? (recommended)\n\n" +
@@ -850,7 +879,7 @@ namespace NvidiaTelemetryReducer
                     MessageBoxButton.YesNoCancel,
                     MessageBoxImage.Question);
 
-                if (ask == MessageBoxResult.Cancel) return null;
+                if (ask == MessageBoxResult.Cancel) return;
                 if (ask == MessageBoxResult.Yes)
                 {
                     var rp = await CreateRestorePointAsync();
@@ -861,14 +890,14 @@ namespace NvidiaTelemetryReducer
                             "System Restore Point",
                             MessageBoxButton.YesNo,
                             MessageBoxImage.Warning);
-                        if (goOn != MessageBoxResult.Yes) return null;
+                        if (goOn != MessageBoxResult.Yes) return;
                     }
                 }
             }
 
             var options = new RunOptions
             {
-                Scope = _scope,
+                Scope = scope,
                 PreInstallPath = prePath,
                 PluginMode = _pluginMode,
                 StopNvTopps = _stopNvTopps,
@@ -895,9 +924,22 @@ namespace NvidiaTelemetryReducer
                 RefreshTargetsView();
             }
 
-            if (summary == null) return null;
+            if (summary == null)
+            {
+                ShowBasicResult("Stopped by an error, see the Activity Log.", "AccentWarn");
+                return;
+            }
 
-            if (summary.Counts.ProblemText() is { } problems)
+            var counts = summary.Counts;
+            ShowBasicResult($"Last run at {TimeNow()}: {counts}.", counts.HasProblems ? "AccentWarn" : "NvGreen");
+            if (scope != TargetScope.PreInstallOnly && counts.Changed + counts.AlreadySet > 0 &&
+                SystemInfo.ReadNvidiaDriverVersion() is { } driver)
+            {
+                _lastDriver = driver;
+                SaveSettings();
+            }
+
+            if (counts.ProblemText() is { } problems)
             {
                 MessageBox.Show(this, problems, "Finished with problems", MessageBoxButton.OK, MessageBoxImage.Warning);
             }
@@ -905,7 +947,6 @@ namespace NvidiaTelemetryReducer
             {
                 await OfferServiceRestartAsync();
             }
-            return summary.Counts;
         }
 
         // Asks until they're closed or the user gives up. We don't kill them: the user might have unsaved stuff open.
@@ -1006,6 +1047,10 @@ namespace NvidiaTelemetryReducer
             }
 
             if (summary == null) return;
+
+            // Undone on purpose, so the next driver update has nothing to offer.
+            _lastDriver = null;
+            SaveSettings();
 
             // Otherwise Basic Mode keeps showing the run that was just undone.
             int notRestored = summary.SkippedExternal + summary.Failed;
