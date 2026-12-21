@@ -58,7 +58,8 @@ namespace NvidiaTelemetryReducer
         public TargetScope Scope { get; set; } = TargetScope.AfterInstallOnly;
         public string PreInstallPath { get; set; } = "";
         public PluginCleanupMode PluginMode { get; set; } = PluginCleanupMode.DisableLoadOnly;
-        public bool StopNvTopps { get; set; }
+        // Named Keep (not Stop) so the "StopNvTopps": false that 0.0.6 saved for everyone is just ignored.
+        public bool KeepNvTopps { get; set; }
         public Dictionary<string, bool> TaskEnabledStates { get; set; } = TelemetryEngine.GetDefaultTaskEnabledMap();
     }
 
@@ -67,7 +68,7 @@ namespace NvidiaTelemetryReducer
         public TargetScope Scope { get; init; }
         public string PreInstallPath { get; init; } = "";
         public PluginCleanupMode PluginMode { get; init; } = PluginCleanupMode.DisableLoadOnly;
-        public bool StopNvTopps { get; init; }
+        public bool StopNvTopps { get; init; } = true;
         public List<TaskItem> SelectedTasks { get; init; } = new();
     }
 
@@ -395,7 +396,7 @@ namespace NvidiaTelemetryReducer
     internal sealed class TelemetryEngine
     {
         public const string AppName = "NVTR Exostenza Edition™";
-        public const string AppVersion = "v0.0.6";
+        public const string AppVersion = "v0.0.6.1";
         public const string GitHubUrl = "https://github.com/NVTR-Dev/NVTR";
         public const string Developers = "Exostenza and Brian (indep-arg)";
         public const string InfoCredit = "m_w_h";
@@ -405,7 +406,7 @@ namespace NvidiaTelemetryReducer
         private const long MaxLogFileBytes = 2 * 1024 * 1024;
         private static readonly object LogLock = new();
 
-        private static readonly JsonSerializerOptions SettingsJsonOptions = new()
+        internal static readonly JsonSerializerOptions SettingsJsonOptions = new()
         {
             WriteIndented = true,
             ReadCommentHandling = JsonCommentHandling.Skip,
@@ -1420,7 +1421,7 @@ namespace NvidiaTelemetryReducer
 
             var roots = GetActiveRoots();
 
-            log($"Session started — {AppName} {AppVersion} (Scope: {options.Scope}, Task #6 Mode: {options.PluginMode}, _NvTopps: {(options.StopNvTopps ? "stopped" : "left alone")})", LogSeverity.Header);
+            log($"Session started — {AppName} {AppVersion} (Scope: {options.Scope}, Task #6 Mode: {options.PluginMode}, _NvTopps: {(options.StopNvTopps ? "stopped" : "kept running")})", LogSeverity.Header);
             log($"Backup directory: {SessionBackup}", LogSeverity.Info);
 
             bool touchLiveSystem = options.Scope is TargetScope.AfterInstallOnly or TargetScope.Both;
@@ -1466,6 +1467,10 @@ namespace NvidiaTelemetryReducer
             if (summary.LiveSystemModified)
             {
                 log("Heads up: a driver or NVIDIA App update puts these files back. Run NVTR again after updating either.", LogSeverity.Info);
+            }
+            if (_activeStopNvTopps && _activeScope != TargetScope.PreInstallOnly && options.SelectedTasks.Any(t => t.Id == "6"))
+            {
+                log("Heads up: with _NvTopps stopped (#6), NVIDIA App's Performance tab takes about 10 seconds to show its numbers. That's expected, it still works.", LogSeverity.Info);
             }
             return summary;
         }
@@ -2283,8 +2288,8 @@ namespace NvidiaTelemetryReducer
             return true;
         }
 
-        // _NvTopps feeds NVIDIA App's Performance tab: stopped, the tab shows N/A for ~10 s before the numbers
-        // show up. So it's only stopped when the user asks for it.
+        // _NvTopps is in the guide, so it's stopped by default. Side effect: NVIDIA App's Performance tab shows
+        // N/A for ~10 s before the numbers show up (it still works). Users can keep it running.
         internal static string[] PluginsToStop(bool stopNvTopps) => stopNvTopps
             ? new[] { "_NvGSTPlugin", "_NvTopps", "_DisplayDriverRAS" }
             : new[] { "_NvGSTPlugin", "_DisplayDriverRAS" };
