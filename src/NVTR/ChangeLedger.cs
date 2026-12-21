@@ -71,10 +71,20 @@ namespace NvidiaTelemetryReducer
         public bool ServicesRestarted { get; set; }
     }
 
+    // Not a damaged ledger: a newer NVTR saved it. Parking or rewriting it would lose that version's undo history.
+    internal sealed class NewerLedgerException : Exception
+    {
+        public NewerLedgerException(string message) : base(message) { }
+    }
+
     internal sealed class LedgerStore
     {
         // Same options as the first version: enums as numbers, PascalCase names. Changing this breaks old ledgers.
         private static readonly JsonSerializerOptions JsonOpts = new() { WriteIndented = true };
+
+        // Bump it when an older NVTR would misread or drop what we save. SchemaVersion has to stay a number at the
+        // top of the file, whatever else changes: it's all an older version looks at.
+        internal const int SupportedSchemaVersion = 1;
 
         private readonly object _lock = new();
 
@@ -142,6 +152,8 @@ namespace NvidiaTelemetryReducer
             {
                 try
                 {
+                    // Before parsing the rest: a newer format may not parse here at all, and that isn't damage.
+                    ThrowIfNewer(json);
                     var ledger = JsonSerializer.Deserialize<ChangeLedger>(json, JsonOpts);
                     if (ledger?.Changes != null && !ledger.Changes.Contains(null!)) return ledger;
                 }
@@ -157,6 +169,20 @@ namespace NvidiaTelemetryReducer
             File.Move(Path, aside);
             LastSetAside = aside;
             return new ChangeLedger();
+        }
+
+        private static void ThrowIfNewer(string json)
+        {
+            using var doc = JsonDocument.Parse(json);
+            if (doc.RootElement.ValueKind == JsonValueKind.Object &&
+                doc.RootElement.TryGetProperty(nameof(ChangeLedger.SchemaVersion), out var version) &&
+                version.ValueKind == JsonValueKind.Number &&
+                version.TryGetInt32(out int number) && number > SupportedSchemaVersion)
+            {
+                throw new NewerLedgerException(
+                    $"changes.json was saved by a newer NVTR (format {number}, this version knows up to {SupportedSchemaVersion}). " +
+                    "Use the newer version to apply or undo changes. Nothing was changed.");
+            }
         }
 
         private void SaveUnlocked(ChangeLedger ledger)

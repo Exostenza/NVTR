@@ -138,6 +138,9 @@ namespace NvidiaTelemetryReducer
                 }
             }
 
+            // Also before anything gets touched: if the ledger can't be used, none of this run could be undone.
+            Ledger.Load();
+
             var roots = GetActiveRoots();
 
             log($"Session started — {AppInfo.AppName} {AppInfo.AppVersion} (Scope: {options.Scope}, Task #6 Mode: {options.PluginMode}, _NvTopps: {(options.StopNvTopps ? "stopped" : "kept running")})", LogSeverity.Header);

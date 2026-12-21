@@ -162,8 +162,13 @@ namespace NvidiaTelemetryReducer
 
             // The startup diagnostics normally park it first; the engine's own load is the fallback.
             string? aside = StartupLedgerSetAside;
-            string? message = null;
-            if (aside != null)
+            string? message = NewerLedgerMessage();
+            string title = message == null ? "Undo history set aside" : "Newer NVTR needed";
+            if (message != null)
+            {
+                // Already in the log, the startup diagnostics put it there.
+            }
+            else if (aside != null)
             {
                 message = StartupDiagnostics.FormatLedgerSetAsideWarning(aside, DataPaths.BackupRoot);
             }
@@ -174,8 +179,25 @@ namespace NvidiaTelemetryReducer
             }
             if (message == null) return;
 
-            Dispatcher.BeginInvoke(() => MessageBox.Show(this, message, "Undo history set aside",
+            Dispatcher.BeginInvoke(() => MessageBox.Show(this, message, title,
                 MessageBoxButton.OK, MessageBoxImage.Warning));
+        }
+
+        private string? NewerLedgerMessage()
+        {
+            try
+            {
+                _engine.Ledger.Load();
+            }
+            catch (NewerLedgerException ex)
+            {
+                return ex.Message;
+            }
+            catch
+            {
+                // Anything else shows up where the ledger actually gets used.
+            }
+            return null;
         }
 
         protected override void OnSourceInitialized(EventArgs e)
@@ -697,6 +719,14 @@ namespace NvidiaTelemetryReducer
             {
                 MessageBox.Show(this, "Turn on at least one task first.", "Nothing selected",
                     MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
+
+            // Checked here so nobody answers all the other questions first. Execute checks it again.
+            if (NewerLedgerMessage() is { } newer)
+            {
+                AppendLog("[ERROR] Not running: " + newer, LogSeverity.Error);
+                MessageBox.Show(this, newer, "Newer NVTR needed", MessageBoxButton.OK, MessageBoxImage.Warning);
                 return;
             }
 

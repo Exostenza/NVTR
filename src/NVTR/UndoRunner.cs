@@ -58,6 +58,11 @@ namespace NvidiaTelemetryReducer
                     {
                         UndoRegistryEntry(entry, targets, summary, log);
                     }
+                    else
+                    {
+                        summary.Failed++;
+                        log($"[UNDO] [ERROR] #{entry.Sequence} is a kind of change this version doesn't know ({entry.Kind}). Left as is.", LogSeverity.Error);
+                    }
                 }
                 catch (Exception ex) when (ex is not TrustedInstallerRevertException)
                 {

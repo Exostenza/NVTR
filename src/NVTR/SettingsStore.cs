@@ -68,9 +68,28 @@ namespace NvidiaTelemetryReducer
             }
             catch (Exception ex)
             {
-                warning = $"Failed to load settings from '{path}': {ex.Message}. Defaults were loaded.";
+                // Only when the content is the problem: a file that was just locked is fine where it is.
+                string? aside = ex is JsonException ? SetAside(path) : null;
+                warning = $"Failed to load settings from '{path}': {ex.Message}. Defaults were loaded." +
+                    (aside == null ? "" : $" The old file is kept as {aside}.");
                 LogFile.TryAppendRawLogLine($"[WARN] {warning}");
                 return new AppSettings();
+            }
+        }
+
+        // Or the next save would replace it with the defaults. Moved, not copied: we're elevated and the user's folder
+        // is writable by anything, so a copy could be sent somewhere else by a link waiting under that name.
+        internal static string? SetAside(string path)
+        {
+            try
+            {
+                string aside = path + ".unreadable";
+                File.Move(path, aside, overwrite: true);
+                return aside;
+            }
+            catch
+            {
+                return null;
             }
         }
 
