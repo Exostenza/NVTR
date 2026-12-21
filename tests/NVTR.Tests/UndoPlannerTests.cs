@@ -45,6 +45,11 @@ public sealed class UndoPlannerTests
         Assert.Equal(UndoAction.SkipChangedExternally, UndoPlanner.ForFile(Deleted(), backupExists: true, "X"));
     }
 
+    [Fact]
+    public void Deleted_file_whose_folder_is_gone_is_skipped() =>
+        Assert.Equal(UndoAction.SkipChangedExternally,
+            UndoPlanner.ForFile(Deleted(), backupExists: true, null, folderExists: false));
+
     private static TrackedChange RegSet(bool existedBefore, string? prevKind = null, string? prevData = null) => new()
     {
         Kind = ChangeKind.RegistryValueSet,

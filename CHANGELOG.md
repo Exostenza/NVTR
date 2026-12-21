@@ -15,6 +15,7 @@
 ### Changed
 
 - One registry value or task that fails no longer stops the rest of the run.
+- Undo no longer brings back files #5 or #6 deleted if their folder is gone, for example after uninstalling NVIDIA App.
 - Undo is now called "Undo All Changes" and it's on the Basic Mode and Tasks pages, next to the buttons that apply. It used to be in the Activity Log, where it was easy to miss.
 
 ## [0.0.6.1] - 2026-12-21

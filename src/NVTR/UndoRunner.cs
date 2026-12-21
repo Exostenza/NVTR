@@ -112,7 +112,7 @@ namespace NvidiaTelemetryReducer
 
             if (!files.TryGetValue(target, out string? hash)) hash = File.Exists(target) ? Hashing.Sha256File(target) : null;
 
-            var action = UndoPlanner.ForFile(entry, File.Exists(backup), hash);
+            var action = UndoPlanner.ForFile(entry, File.Exists(backup), hash, FolderExists(target));
             if (action == UndoAction.FailMissingBackup) return new HistoryItem(entry, HistoryState.Problem, "the backup is missing");
             if (action != UndoAction.Restore) return NothingToUndo(entry, action);
 
@@ -173,7 +173,7 @@ namespace NvidiaTelemetryReducer
             }
 
             string? currentHash = File.Exists(target) ? Hashing.Sha256File(target) : null;
-            switch (UndoPlanner.ForFile(entry, File.Exists(backup), currentHash))
+            switch (UndoPlanner.ForFile(entry, File.Exists(backup), currentHash, FolderExists(target)))
             {
                 case UndoAction.FailMissingBackup:
                     summary.Failed++;
@@ -188,7 +188,9 @@ namespace NvidiaTelemetryReducer
 
                 case UndoAction.SkipChangedExternally:
                     summary.SkippedExternal++;
-                    log(currentHash == null
+                    log(!FolderExists(target)
+                        ? $"[UNDO] [WARN] #{entry.Sequence} skipped: the folder of '{target}' is gone (driver or app uninstalled)."
+                        : currentHash == null
                         ? $"[UNDO] [WARN] #{entry.Sequence} skipped: '{target}' no longer exists (driver/app removed or updated it)."
                         : $"[UNDO] [WARN] #{entry.Sequence} skipped: '{target}' changed since NVTR wrote it (new driver or edited by hand).",
                         LogSeverity.Warning);
@@ -253,6 +255,8 @@ namespace NvidiaTelemetryReducer
             log($"[UNDO] #{entry.Sequence} restored '{target}' (session {entry.SessionId}).", LogSeverity.Success);
         }
 
+        private static bool FolderExists(string target) => Directory.Exists(Path.GetDirectoryName(target));
+
         private static bool RefuseIfUntrusted(TrackedChange entry, UndoTargets targets, UndoSummary summary, Action<string, LogSeverity> log)
         {
             string? why = UndoPlanner.WhyRefused(entry, targets);
@@ -277,8 +281,6 @@ namespace NvidiaTelemetryReducer
             }
             else
             {
-                string? parent = Path.GetDirectoryName(target);
-                if (!string.IsNullOrEmpty(parent)) Directory.CreateDirectory(parent);
                 FileWrites.Create(target, backupBytes);
             }
 
