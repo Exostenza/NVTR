@@ -482,6 +482,7 @@ namespace NvidiaTelemetryReducer
         private readonly Func<UndoTargets> _undoTargets;
         private readonly string _driverStoreRoot;
         private readonly Func<bool> _isAdmin;
+        private readonly RegistryKey _hive;
 
         public TelemetryEngine() : this(DataPaths.BackupRoot, new LedgerStore(DataPaths.LedgerPath)) { }
 
@@ -491,7 +492,8 @@ namespace NvidiaTelemetryReducer
             Func<Action<string, LogSeverity>, ITrustedInstallerScope>? enterTrustedInstaller = null,
             Func<UndoTargets>? undoTargets = null,
             string? driverStoreRoot = null,
-            Func<bool>? isAdmin = null)
+            Func<bool>? isAdmin = null,
+            RegistryKey? hive = null)
         {
             BackupRoot = backupRoot;
             SessionBackup = Path.Combine(BackupRoot, SessionId);
@@ -500,6 +502,7 @@ namespace NvidiaTelemetryReducer
             _undoTargets = undoTargets ?? DefaultUndoTargets;
             _driverStoreRoot = Path.GetFullPath(driverStoreRoot ?? Path.Combine(Environment.SystemDirectory, "DriverStore", "FileRepository"));
             _isAdmin = isAdmin ?? IsAdmin;
+            _hive = hive ?? Registry.LocalMachine;
         }
 
         private UndoTargets DefaultUndoTargets()
@@ -1559,7 +1562,7 @@ namespace NvidiaTelemetryReducer
                 normalized = normalized[@"HKEY_LOCAL_MACHINE\".Length..];
             }
 
-            using var testKey = Registry.LocalMachine.OpenSubKey(normalized);
+            using var testKey = _hive.OpenSubKey(normalized);
             if (testKey == null) return;
 
             string regDir = Path.Combine(SessionBackup, "reg");
@@ -1573,7 +1576,7 @@ namespace NvidiaTelemetryReducer
                 // Full path on purpose: a bare "reg.exe" is looked up next to our exe first (Downloads, usually),
                 // and we're elevated, so a planted reg.exe there would run as admin.
                 FileName = Path.Combine(Environment.SystemDirectory, "reg.exe"),
-                Arguments = $"export \"HKEY_LOCAL_MACHINE\\{normalized}\" \"{dest}\" /y",
+                Arguments = $"export \"{_hive.Name}\\{normalized}\" \"{dest}\" /y",
                 UseShellExecute = false,
                 CreateNoWindow = true,
                 RedirectStandardOutput = true,
@@ -1727,7 +1730,7 @@ namespace NvidiaTelemetryReducer
             }
         }
 
-        private bool TryDeleteFileWithRetry(string path, Action<string, LogSeverity> log)
+        internal bool TryDeleteFileWithRetry(string path, Action<string, LogSeverity> log)
         {
             try
             {
@@ -1976,7 +1979,7 @@ namespace NvidiaTelemetryReducer
 
             string? currentKind = null;
             string? currentData = null;
-            using (var key = Registry.LocalMachine.OpenSubKey(subKeyPath, writable: false))
+            using (var key = _hive.OpenSubKey(subKeyPath, writable: false))
             {
                 object? value = key?.GetValue(valueName, null, RegistryValueOptions.DoNotExpandEnvironmentNames);
                 if (value != null)
@@ -2006,7 +2009,7 @@ namespace NvidiaTelemetryReducer
 
             if (Refused(entry, targets, summary, log)) return;
 
-            using (var key = Registry.LocalMachine.OpenSubKey(subKeyPath, writable: true))
+            using (var key = _hive.OpenSubKey(subKeyPath, writable: true))
             {
                 if (key == null)
                 {
@@ -2062,17 +2065,17 @@ namespace NvidiaTelemetryReducer
             }
         }
 
-        private static void TryDeleteEmptySubKey(string subKeyPath, Action<string, LogSeverity> log)
+        private void TryDeleteEmptySubKey(string subKeyPath, Action<string, LogSeverity> log)
         {
             foreach (string key in EmptyKeysToRemove(subKeyPath))
             {
                 try
                 {
-                    using (var check = Registry.LocalMachine.OpenSubKey(key))
+                    using (var check = _hive.OpenSubKey(key))
                     {
                         if (check == null || check.ValueCount > 0 || check.SubKeyCount > 0) return;
                     }
-                    Registry.LocalMachine.DeleteSubKey(key, throwOnMissingSubKey: false);
+                    _hive.DeleteSubKey(key, throwOnMissingSubKey: false);
                     log($"[UNDO] Removed empty key NVTR created: HKLM\\{key}", LogSeverity.Info);
                 }
                 catch (Exception ex)
@@ -2098,7 +2101,7 @@ namespace NvidiaTelemetryReducer
             RegistryValueKind prevKind = RegistryValueKind.None;
             string? prevData = null;
 
-            using (var existingKey = Registry.LocalMachine.OpenSubKey(subKeyPath, writable: false))
+            using (var existingKey = _hive.OpenSubKey(subKeyPath, writable: false))
             {
                 keyCreated = existingKey == null;
                 object? prevObj = existingKey?.GetValue(valueName, null, RegistryValueOptions.DoNotExpandEnvironmentNames);
@@ -2122,7 +2125,7 @@ namespace NvidiaTelemetryReducer
                 BackupRegistryKey(subKeyPath);
             }
 
-            using (var writeKey = Registry.LocalMachine.CreateSubKey(subKeyPath, writable: true))
+            using (var writeKey = _hive.CreateSubKey(subKeyPath, writable: true))
             {
                 if (writeKey == null)
                 {
@@ -2294,7 +2297,7 @@ namespace NvidiaTelemetryReducer
             ? new[] { "_NvGSTPlugin", "_NvTopps", "_DisplayDriverRAS" }
             : new[] { "_NvGSTPlugin", "_DisplayDriverRAS" };
 
-        private bool RunTask6DriverTelemetryPlugins(Action<string, LogSeverity> log)
+        internal bool RunTask6DriverTelemetryPlugins(Action<string, LogSeverity> log)
         {
             if (_activeScope == TargetScope.PreInstallOnly)
             {
@@ -2306,7 +2309,7 @@ namespace NvidiaTelemetryReducer
 
             if (_activePluginMode is PluginCleanupMode.DisableLoadOnly or PluginCleanupMode.Both)
             {
-                using var serviceKey = Registry.LocalMachine.OpenSubKey(ContainerServiceKey);
+                using var serviceKey = _hive.OpenSubKey(ContainerServiceKey);
                 if (serviceKey == null)
                 {
                     log($"[WARN] Service key HKLM\\{ContainerServiceKey} not found.", LogSeverity.Warning);
@@ -2317,7 +2320,7 @@ namespace NvidiaTelemetryReducer
                     {
                         // Session isn't there on a stock install, so it gets created; the other two always exist
                         // when the driver is installed, and if they don't something's off, so skip them.
-                        using var parentKey = Registry.LocalMachine.OpenSubKey(regRoot);
+                        using var parentKey = _hive.OpenSubKey(regRoot);
                         if (parentKey == null && regRoot != SessionConfigKey) continue;
 
                         foreach (string name in baseNames)
@@ -2423,7 +2426,7 @@ namespace NvidiaTelemetryReducer
             return true;
         }
 
-        private bool RunTask9PostInstallRegistry(Action<string, LogSeverity> log)
+        internal bool RunTask9PostInstallRegistry(Action<string, LogSeverity> log)
         {
             if (_activeScope == TargetScope.PreInstallOnly)
             {
@@ -2432,7 +2435,7 @@ namespace NvidiaTelemetryReducer
             }
 
             const string localSystemBase = @"SYSTEM\CurrentControlSet\Services\NVDisplay.ContainerLocalSystem\Parameters\LocalSystem";
-            using var baseKey = Registry.LocalMachine.OpenSubKey(localSystemBase);
+            using var baseKey = _hive.OpenSubKey(localSystemBase);
             if (baseKey == null)
             {
                 log($"[WARN] Registry base HKLM\\{localSystemBase} not found.", LogSeverity.Warning);
@@ -2448,7 +2451,7 @@ namespace NvidiaTelemetryReducer
             string sessionSubKey = $@"{localSystemBase}\Watchdog\Session";
             string? currentParams = null;
             var paramKind = RegistryValueKind.String;
-            using (var sessionKey = Registry.LocalMachine.OpenSubKey(sessionSubKey, writable: false))
+            using (var sessionKey = _hive.OpenSubKey(sessionSubKey, writable: false))
             {
                 // DoNotExpand matters: if it's REG_EXPAND_SZ we want the raw %vars%, not the expanded paths.
                 if (sessionKey?.GetValue("Parameters", null, RegistryValueOptions.DoNotExpandEnvironmentNames) is string raw)
