@@ -18,3 +18,12 @@ trim_trailing_whitespace = false
 csharp_new_line_before_open_brace = all
 csharp_style_namespace_declarations = block_scoped
 dotnet_sort_system_directives_first = true
+
+# every DllImport must say where it loads from (the assembly-level DefaultDllImportSearchPaths covers it)
+dotnet_diagnostic.CA5392.severity = error
+
+[tests/**.cs]
+# xUnit test names use underscores on purpose
+dotnet_diagnostic.CA1707.severity = none
+# one-off expected-value arrays in assertions and theory data; a static field per array would be noise
+dotnet_diagnostic.CA1861.severity = none

@@ -18,7 +18,7 @@ namespace NvidiaTelemetryReducer
     {
         // Replace this text verbatim if embedding an updated external USER_GUIDE.txt.
         public const string UserGuideText = """
-NVTR EXOSTENZA EDITION™ (v0.0.5.1) — USER GUIDE & FEATURES OVERVIEW
+NVTR EXOSTENZA EDITION™ (v0.0.6) — USER GUIDE & FEATURES OVERVIEW
 
 ---------------------------
 
@@ -32,6 +32,8 @@ NVTR EXOSTENZA EDITION™ (v0.0.5.1) — USER GUIDE & FEATURES OVERVIEW
    (which can lock files), applies changes (temporarily elevating to
    TrustedInstaller rights when modifying DriverStore\FileRepository), and
    restarts those NVIDIA services automatically when done.
+- A driver or NVIDIA App update puts these files back, so run it again
+  after updating either.
    
 ----------------------------
 
@@ -44,7 +46,7 @@ NVTR EXOSTENZA EDITION™ (v0.0.5.1) — USER GUIDE & FEATURES OVERVIEW
 
 ----------------------------------------
 
-3. TASK REFERENCE (DEFAULTS: 7 OF 10 ON)
+3. TASK REFERENCE (DEFAULTS: 7 OF 9 ON)
 
 Logging Configuration (PRE/POST)
 -  #1 CONF Files (Default: ON)
@@ -64,7 +66,9 @@ Component Removal, Plugins & Post-Install Registry (POST-ONLY, Admin)
      Removes Plugins\aiuser\McpServerPlugin.dll and McpServer\NvAppMcpServer.exe
      (backed up before deletion).
 -  #6 Optional Driver Telemetry Plugins (Default: ON — DisableLoad mode)
-     Targets _NvGSTPlugin, _NvTopps, and _DisplayDriverRAS. Leaves
+     Targets _NvGSTPlugin and _DisplayDriverRAS. _NvTopps is optional
+     (off by default): NVIDIA App's Performance tab uses it, and with it
+     stopped the tab takes about 10 seconds to show numbers. Leaves
      _NvMsgBusBroadcast.dll and NvProfileUpdaterPlugin.dll intact.
      Modes: DisableLoad Registry (default, reversible, no DLL deletion),
      Delete Optional DLLs, or Both.
@@ -78,9 +82,6 @@ Pre-Install .INF Patching (PRE-ONLY — RE-SIGN REQUIRED)
      Sets LogLevel DWORD to 0x00000000, inserts missing LogLevel lines after
      LogFile entries, and patches -r -l # -p to 0. Requires re-signing
      NV_DISP.CAT before installing.
--  #8 INF Inert Flags (Default: OFF)
-     Sets NvSupportNvtopps=0 and NvSupportTelemetry=0 (noted as appearing
-     inert). Requires re-signing NV_DISP.CAT.
 
 Network Telemetry Endpoint (PRE/POST, Admin)
 -  #10 NvTelemetry.json Endpoint Override (Default: ON)
@@ -89,7 +90,7 @@ Network Telemetry Endpoint (PRE/POST, Admin)
 
 ---------------------------------
 
-4. SERVICE HANDLING & TRUSTEDINSTALLER (v0.0.5.1)
+4. SERVICE HANDLING & TRUSTEDINSTALLER (v0.0.6)
 
 - Native Service Control: NVIDIA service status checks and start/stop/restart
   operations use .NET ServiceController directly instead of calling sc.exe.
@@ -140,15 +141,15 @@ and avoid editing .INF files unless you plan to re-sign NV_DISP.CAT.
         // Lines rendered in bold in the in-app RichTextBox while keeping UserGuideText plain for Copy/Save.
         private static readonly HashSet<string> BoldLines = new(StringComparer.Ordinal)
         {
-            "NVTR EXOSTENZA EDITION™ (v0.0.5.1) — USER GUIDE & FEATURES OVERVIEW",
+            "NVTR EXOSTENZA EDITION™ (v0.0.6) — USER GUIDE & FEATURES OVERVIEW",
             "1. QUICK START (BASIC MODE)",
             "2. TARGET SCOPES (TASKS TAB)",
-            "3. TASK REFERENCE (DEFAULTS: 7 OF 10 ON)",
+            "3. TASK REFERENCE (DEFAULTS: 7 OF 9 ON)",
             "Logging Configuration (PRE/POST)",
             "Component Removal, Plugins & Post-Install Registry (POST-ONLY, Admin)",
             "Pre-Install .INF Patching (PRE-ONLY — RE-SIGN REQUIRED)",
             "Network Telemetry Endpoint (PRE/POST, Admin)",
-            "4. SERVICE HANDLING & TRUSTEDINSTALLER (v0.0.5.1)",
+            "4. SERVICE HANDLING & TRUSTEDINSTALLER (v0.0.6)",
             "5. SAVED SETTINGS, BACKUPS & LOGS",
             "6. REPORTING AN ISSUE",
             "7. ATTRIBUTION & DISCLAIMER"
@@ -357,9 +358,10 @@ and avoid editing .INF files unless you plan to re-sign NV_DISP.CAT.
             {
                 IntPtr hwnd = new WindowInteropHelper(this).Handle;
                 int dark = 1;
-                DwmSetWindowAttribute(hwnd, 20, ref dark, sizeof(int));
+                // Title bar colors are cosmetic: an older Windows just ignores them, so the result is dropped.
+                _ = DwmSetWindowAttribute(hwnd, 20, ref dark, sizeof(int));
                 int captionColor = 0x00141414;
-                DwmSetWindowAttribute(hwnd, 35, ref captionColor, sizeof(int));
+                _ = DwmSetWindowAttribute(hwnd, 35, ref captionColor, sizeof(int));
             }
             catch { }
         }

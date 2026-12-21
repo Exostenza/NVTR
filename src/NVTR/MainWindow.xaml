@@ -1,7 +1,8 @@
 <Window x:Class="NvidiaTelemetryReducer.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="NVTR Exostenza Edition™ v0.0.5.1"
+        Title="NVTR Exostenza Edition™ v0.0.6"
+        Icon="Assets/nvtr.ico"
         Width="1140" Height="820"
         MinWidth="960" MinHeight="640"
         WindowStartupLocation="CenterScreen"
@@ -27,19 +28,28 @@
                     BorderThickness="0,0,1,0">
                 <DockPanel>
                     <!-- Brand Header -->
-                    <StackPanel DockPanel.Dock="Top" Margin="20,22,16,20">
-                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                            <Border Width="4" Height="22" Background="{StaticResource NvGreen}" Margin="0,0,10,0" />
-                            <TextBlock Text="NVTR"
-                                       FontSize="16"
-                                       FontWeight="Bold"
-                                       Foreground="{StaticResource TextPrimary}" />
-                        </StackPanel>
-                        <TextBlock Text="EXOSTENZA EDITION™ • v0.0.5.1"
-                                   FontSize="9.5"
+                    <StackPanel DockPanel.Dock="Top" Margin="16,14,16,12">
+                        <Image Source="Assets/nvtr_logo.jpg"
+                               Width="150"
+                               Height="150"
+                               HorizontalAlignment="Center"
+                               RenderOptions.BitmapScalingMode="HighQuality"
+                               AutomationProperties.Name="NVTR Exostenza Edition™"
+                               ToolTip="NVTR Exostenza Edition™">
+                            <!-- the art has its own dark square behind it; fading the edges lets it sit on the sidebar instead -->
+                            <Image.OpacityMask>
+                                <RadialGradientBrush Center="0.5,0.5" GradientOrigin="0.5,0.5" RadiusX="0.5" RadiusY="0.5">
+                                    <GradientStop Color="#FF000000" Offset="0.68" />
+                                    <GradientStop Color="#00000000" Offset="1" />
+                                </RadialGradientBrush>
+                            </Image.OpacityMask>
+                        </Image>
+                        <TextBlock Text="v0.0.6"
+                                   FontSize="12"
                                    FontWeight="SemiBold"
-                                   Foreground="{StaticResource TextMuted}"
-                                   Margin="14,3,0,0" />
+                                   Foreground="{StaticResource TextSecondary}"
+                                   HorizontalAlignment="Center"
+                                   Margin="0,4,0,0" />
                     </StackPanel>
 
                     <!-- Sidebar Footer -->
@@ -91,15 +101,29 @@
                                     Click="OpenBackupButton_Click"
                                     Margin="3,0,0,0" />
                         </UniformGrid>
-                        <TextBlock Text="Dev: Exostenza &amp; Brian (indep-arg)"
-                                   FontSize="10"
-                                   Foreground="{StaticResource TextMuted}"
-                                   HorizontalAlignment="Center" />
-                        <TextBlock Text="Info: m_w_h • v0.0.5.1"
-                                   FontSize="9.5"
+                        <TextBlock FontSize="10"
                                    Foreground="{StaticResource TextMuted}"
                                    HorizontalAlignment="Center"
-                                   Margin="0,2,0,0" />
+                                   TextAlignment="Center"
+                                   LineHeight="15">
+                            <Run Text="by Exostenza &amp; Brian (indep-arg)" />
+                            <LineBreak />
+                            <Run Text="based on " /><Hyperlink NavigateUri="https://www.reddit.com/r/nvidia/comments/1ya4riv/game_ready_studio_driver_62147_faqdiscussion/19u49wxxko6w2/"
+                                       RequestNavigate="SourceLink_RequestNavigate"
+                                       ToolTip="Open m_w_h's guide on r/nvidia">
+                                <Hyperlink.Style>
+                                    <Style TargetType="Hyperlink">
+                                        <Setter Property="Foreground" Value="{StaticResource TextSecondary}" />
+                                        <Setter Property="TextDecorations" Value="{x:Null}" />
+                                        <Style.Triggers>
+                                            <Trigger Property="IsMouseOver" Value="True">
+                                                <Setter Property="Foreground" Value="{StaticResource NvGreen}" />
+                                                <Setter Property="TextDecorations" Value="Underline" />
+                                            </Trigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Hyperlink.Style>m_w_h's guide</Hyperlink>
+                        </TextBlock>
                     </StackPanel>
 
                     <!-- Nav Links -->
@@ -263,7 +287,7 @@
 
                                 <StackPanel Margin="0,0,0,16">
                                     <TextBlock Text="•  #1 to #4: LogLevel 1-6 to 0 in NVIDIA .conf, .json and .nvi files and in Display.NvContainer\arguments.txt" FontSize="12" Foreground="{StaticResource TextSecondary}" Margin="0,2,0,2" TextWrapping="Wrap" />
-                                    <TextBlock Text="•  #6: stops the _NvGSTPlugin, _NvTopps and _DisplayDriverRAS plugins from loading (the DLLs stay)" FontSize="12" Foreground="{StaticResource TextSecondary}" Margin="0,2,0,2" TextWrapping="Wrap" />
+                                    <TextBlock Text="•  #6: stops the _NvGSTPlugin and _DisplayDriverRAS plugins from loading (the DLLs stay)" FontSize="12" Foreground="{StaticResource TextSecondary}" Margin="0,2,0,2" TextWrapping="Wrap" />
                                     <TextBlock Text="•  #9: LogLevel 0 for NvcDispCorePlugin and Watchdog in the registry" FontSize="12" Foreground="{StaticResource TextSecondary}" Margin="0,2,0,2" TextWrapping="Wrap" />
                                     <TextBlock Text="•  #10: points the telemetry endpoint in NvTelemetry.json to 0.0.0.0" FontSize="12" Foreground="{StaticResource TextSecondary}" Margin="0,2,0,2" TextWrapping="Wrap" />
                                 </StackPanel>
@@ -297,7 +321,7 @@
                                 BorderThickness="1"
                                 CornerRadius="2"
                                 Padding="16,12">
-                            <TextBlock Text="Everything NVTR changes is backed up first and can be undone from the Activity Log. The NVIDIA services are stopped while files change and started again after. Needs admin rights; files in DriverStore are written with TrustedInstaller rights."
+                            <TextBlock Text="Everything NVTR changes is backed up first and can be undone from the Activity Log. The NVIDIA services are stopped while files change and started again after. Needs admin rights; files in DriverStore are written with TrustedInstaller rights. A driver or NVIDIA App update puts these files back, so run NVTR again after updating either."
                                        FontSize="12"
                                        Foreground="{StaticResource AccentWarn}"
                                        TextWrapping="Wrap" />
@@ -571,29 +595,41 @@
                                                 <TextBlock Text="POST-ONLY" FontSize="9" FontWeight="Bold" Foreground="{StaticResource AccentWarn}" />
                                             </Border>
                                         </StackPanel>
-                                        <TextBlock Text="Stops _NvGSTPlugin, _NvTopps and _DisplayDriverRAS. _NvMsgBusBroadcast.dll and NvProfileUpdaterPlugin.dll aren't touched." FontSize="12" Foreground="{StaticResource TextSecondary}" Margin="0,3,0,0" TextWrapping="Wrap" />
+                                        <TextBlock Text="Stops NVIDIA's _NvGSTPlugin and _DisplayDriverRAS telemetry plugins. Other NVIDIA plugins aren't touched." FontSize="12" Foreground="{StaticResource TextSecondary}" Margin="0,3,0,0" TextWrapping="Wrap" />
                                     </StackPanel>
                                 </DockPanel>
                                 <StackPanel x:Name="Task6ModePanel" Margin="0,12,0,2">
-                                    <TextBlock Text="ACTION MODE:" FontSize="10" FontWeight="Bold" Foreground="{StaticResource TextMuted}" Margin="0,0,0,6" />
+                                    <TextBlock Text="How" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource TextSecondary}" Margin="0,0,0,6" />
                                     <WrapPanel>
                                         <RadioButton x:Name="ModeRegRadio"
-                                                     Content="DisableLoad Registry (Both Paths)"
+                                                     Content="Stop them loading (keeps the DLLs)"
                                                      Style="{StaticResource NvChipRadio}"
                                                      GroupName="Task6Mode"
                                                      IsChecked="True"
                                                      Checked="PluginModeRadio_Checked" />
                                         <RadioButton x:Name="ModeDllRadio"
-                                                     Content="Delete Optional DLLs"
+                                                     Content="Delete the DLLs"
                                                      Style="{StaticResource NvChipRadio}"
                                                      GroupName="Task6Mode"
                                                      Checked="PluginModeRadio_Checked" />
                                         <RadioButton x:Name="ModeBothRadio"
-                                                     Content="Both (Registry + Delete DLLs)"
+                                                     Content="Both"
                                                      Style="{StaticResource NvChipRadio}"
                                                      GroupName="Task6Mode"
                                                      Checked="PluginModeRadio_Checked" />
                                     </WrapPanel>
+                                    <DockPanel Margin="0,14,0,0">
+                                        <CheckBox x:Name="StopNvToppsToggle"
+                                                  DockPanel.Dock="Right"
+                                                  Style="{StaticResource NvToggleSwitch}"
+                                                  AutomationProperties.Name="Also stop _NvTopps"
+                                                  Checked="StopNvToppsToggle_Changed"
+                                                  Unchecked="StopNvToppsToggle_Changed" />
+                                        <StackPanel Margin="0,0,16,0">
+                                            <TextBlock Text="Also stop _NvTopps" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource TextPrimary}" />
+                                            <TextBlock Text="NVIDIA App's Performance tab uses it. With it stopped, the tab shows N/A for about 10 seconds before the numbers appear." FontSize="12" Foreground="{StaticResource TextSecondary}" Margin="0,2,0,0" TextWrapping="Wrap" />
+                                        </StackPanel>
+                                    </DockPanel>
                                 </StackPanel>
                             </StackPanel>
                         </Border>
@@ -633,22 +669,6 @@
                                         </Border>
                                     </StackPanel>
                                     <TextBlock Text="LogLevel 0 in the driver .INF, adds the missing LogLevel lines and sets -r -l # -p to 0. You'll need to re-sign NV_DISP.CAT." FontSize="12" Foreground="{StaticResource TextSecondary}" Margin="0,3,0,0" TextWrapping="Wrap" />
-                                </StackPanel>
-                            </DockPanel>
-                        </Border>
-
-                        <!-- Task 8 -->
-                        <Border x:Name="Task8Card" Background="{StaticResource BgCard}" BorderBrush="{StaticResource BorderSubtle}" BorderThickness="1" CornerRadius="2" Padding="16,12" Margin="0,0,0,18">
-                            <DockPanel>
-                                <CheckBox x:Name="Task8Toggle" DockPanel.Dock="Right" Style="{StaticResource NvToggleSwitch}" Tag="8" IsChecked="False" Click="TaskToggle_Click" Margin="16,0,0,0" />
-                                <StackPanel>
-                                    <StackPanel Orientation="Horizontal">
-                                        <TextBlock Text="#8  INF Inert Flags" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource TextPrimary}" />
-                                        <Border Background="#2E1515" CornerRadius="2" Padding="6,1" Margin="8,0,0,0" VerticalAlignment="Center">
-                                            <TextBlock Text="PRE-ONLY • RE-SIGN REQUIRED" FontSize="9" FontWeight="Bold" Foreground="#FF6B6B" />
-                                        </Border>
-                                    </StackPanel>
-                                    <TextBlock Text="Sets NvSupportNvtopps and NvSupportTelemetry to 0 in the .INF (they look like they do nothing). You'll need to re-sign NV_DISP.CAT." FontSize="12" Foreground="{StaticResource TextSecondary}" Margin="0,3,0,0" TextWrapping="Wrap" />
                                 </StackPanel>
                             </DockPanel>
                         </Border>
@@ -924,13 +944,31 @@ Releases up to v0.0.4 were published under the MIT License and remain available 
                 BorderThickness="0,1,0,0"
                 Padding="16,0">
             <DockPanel>
-                <TextBlock x:Name="FooterBackupText"
-                           DockPanel.Dock="Right"
-                           FontFamily="{StaticResource MonoFont}"
-                           FontSize="10"
+                <TextBlock DockPanel.Dock="Right"
+                           FontSize="11"
                            Foreground="{StaticResource TextMuted}"
                            VerticalAlignment="Center"
-                           Margin="12,0,0,0" />
+                           Margin="12,0,0,0">
+                    <Run Text="Backups:" />
+                    <Hyperlink Click="OpenBackupButton_Click"
+                               ToolTip="Open the backups folder"
+                               FontFamily="{StaticResource MonoFont}"
+                               FontSize="10">
+                        <Hyperlink.Style>
+                            <Style TargetType="Hyperlink">
+                                <Setter Property="Foreground" Value="{StaticResource TextSecondary}" />
+                                <Setter Property="TextDecorations" Value="{x:Null}" />
+                                <Style.Triggers>
+                                    <Trigger Property="IsMouseOver" Value="True">
+                                        <Setter Property="Foreground" Value="{StaticResource NvGreen}" />
+                                        <Setter Property="TextDecorations" Value="Underline" />
+                                    </Trigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Hyperlink.Style>
+                        <Run x:Name="FooterBackupPath" />
+                    </Hyperlink>
+                </TextBlock>
                 <TextBlock x:Name="StatusText"
                            Text="Ready."
                            FontSize="11"

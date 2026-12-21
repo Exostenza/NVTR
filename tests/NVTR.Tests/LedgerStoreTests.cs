@@ -98,6 +98,74 @@ public sealed class LedgerStoreTests : IDisposable
         string aside = Assert.Single(Directory.GetFiles(_tmp.Path, "changes.json.corrupt-*"));
         Assert.Equal("{ this is not json", File.ReadAllText(aside));
         Assert.Single(store.Load().Changes);
+        Assert.Equal(aside, store.LastSetAside);
+    }
+
+    [Fact]
+    public void LastSetAside_is_null_for_a_healthy_or_missing_ledger()
+    {
+        var store = new LedgerStore(_path);
+        store.Load();
+        Assert.Null(store.LastSetAside);
+
+        store.Append(FileChange(@"C:\x\a.conf"));
+        store.Load();
+        Assert.Null(store.LastSetAside);
+    }
+
+    [Fact]
+    public void Blank_ledger_is_kept_aside_not_overwritten()
+    {
+        File.WriteAllText(_path, "   \n");
+        var store = new LedgerStore(_path);
+
+        store.Load();
+        store.Append(FileChange(@"C:\x\a.conf"));
+
+        string aside = Assert.Single(Directory.GetFiles(_tmp.Path, "changes.json.corrupt-*"));
+        Assert.Equal("   \n", File.ReadAllText(aside));
+        Assert.Equal(aside, store.LastSetAside);
+        Assert.Single(store.Load().Changes);
+    }
+
+    [Fact]
+    public void Ledger_with_null_changes_is_kept_aside()
+    {
+        const string json = "{\"SchemaVersion\":1,\"Changes\":null}";
+        File.WriteAllText(_path, json);
+        var store = new LedgerStore(_path);
+
+        var counts = store.Counts();
+
+        Assert.Equal((0, 0, 0), counts);
+        string aside = Assert.Single(Directory.GetFiles(_tmp.Path, "changes.json.corrupt-*"));
+        Assert.Equal(json, File.ReadAllText(aside));
+        Assert.Equal(aside, store.LastSetAside);
+    }
+
+    [Fact]
+    public void Ledger_with_a_null_entry_is_kept_aside()
+    {
+        const string json = "{\"SchemaVersion\":1,\"Changes\":[null]}";
+        File.WriteAllText(_path, json);
+        var store = new LedgerStore(_path);
+
+        var counts = store.Counts();
+
+        Assert.Equal((0, 0, 0), counts);
+        string aside = Assert.Single(Directory.GetFiles(_tmp.Path, "changes.json.corrupt-*"));
+        Assert.Equal(json, File.ReadAllText(aside));
+        Assert.Equal(aside, store.LastSetAside);
+    }
+
+    [Fact]
+    public void Saved_ledger_is_utf8_without_bom()
+    {
+        new LedgerStore(_path).Append(FileChange(@"C:\x\a.conf"));
+
+        byte[] head = File.ReadAllBytes(_path).Take(3).ToArray();
+
+        Assert.Equal((byte)'{', head[0]);
     }
 
     [Fact]

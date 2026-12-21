@@ -1,4 +1,4 @@
-# NVTR EXOSTENZA EDITION™ (v0.0.5.1) — User Guide & Features Overview
+# NVTR EXOSTENZA EDITION™ (v0.0.6) — User Guide & Features Overview
 
 ## 1. Quick start (Basic Mode)
 
@@ -12,6 +12,9 @@
   TrustedInstaller rights when modifying `DriverStore\FileRepository`), and
   restarts those NVIDIA services automatically when done.
 
+  A driver or NVIDIA App update puts these files back, so run it again
+  after updating either.
+
 ## 2. Target scopes (Tasks tab)
 
 - **After-Install Only (Live System):** Patches installed NVIDIA files/registry.
@@ -19,7 +22,7 @@
   folder (e.g., extracted with 7-Zip) before installation.
 - **Both:** Runs against the extracted folder and the live system together.
 
-## 3. Task reference (defaults: 7 of 10 on)
+## 3. Task reference (defaults: 7 of 9 on)
 
 ### Logging Configuration (PRE/POST)
 
@@ -41,10 +44,12 @@
   Removes `Plugins\aiuser\McpServerPlugin.dll` and `McpServer\NvAppMcpServer.exe`
   (backed up before deletion).
 - **#6 Optional Driver Telemetry Plugins** (Default: ON — DisableLoad mode)
-  Targets `_NvGSTPlugin`, `_NvTopps`, and `_DisplayDriverRAS`. Leaves
+  Targets `_NvGSTPlugin` and `_DisplayDriverRAS`. `_NvTopps` is optional
+  (off by default): NVIDIA App's Performance tab uses it, and with it stopped
+  the tab takes about 10 seconds to show numbers. Leaves
   `_NvMsgBusBroadcast.dll` and `NvProfileUpdaterPlugin.dll` intact.
-  Modes: DisableLoad Registry (default, reversible, no DLL deletion),
-  Delete Optional DLLs, or Both.
+  Modes: stop them loading (default, reversible, no DLL deletion),
+  delete the DLLs, or both.
 - **#9 Post-Install Registry LogLevel** (Default: ON)
   Sets `LogLevel=0` under `NvcDispCorePlugin` and `Watchdog`, and updates
   `Watchdog\Session` Parameters (`-r -l # -p` -> `-r -l 0 -p`). Avoids editing
@@ -56,9 +61,6 @@
   Sets LogLevel DWORD to `0x00000000`, inserts missing LogLevel lines after
   LogFile entries, and patches `-r -l # -p` to `0`. Requires re-signing
   `NV_DISP.CAT` before installing.
-- **#8 INF Inert Flags** (Default: OFF)
-  Sets `NvSupportNvtopps=0` and `NvSupportTelemetry=0` (noted as appearing
-  inert). Requires re-signing `NV_DISP.CAT`.
 
 ### Network Telemetry Endpoint (PRE/POST, Admin)
 
@@ -66,7 +68,7 @@
   Replaces `prod.otel.kaizen.nvidia.com` with `0.0.0.0` in `NvTelemetry.json`.
   Does not alter `ops-gx.nvidia.com`. No re-signing required.
 
-## 4. Service handling & TrustedInstaller (v0.0.5.1)
+## 4. Service handling & TrustedInstaller (v0.0.6)
 
 - **Native Service Control:** NVIDIA service status checks and start/stop/restart
   operations use .NET ServiceController directly instead of calling `sc.exe`.

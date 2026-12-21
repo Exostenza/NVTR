@@ -58,6 +58,7 @@ namespace NvidiaTelemetryReducer
         public TargetScope Scope { get; set; } = TargetScope.AfterInstallOnly;
         public string PreInstallPath { get; set; } = "";
         public PluginCleanupMode PluginMode { get; set; } = PluginCleanupMode.DisableLoadOnly;
+        public bool StopNvTopps { get; set; }
         public Dictionary<string, bool> TaskEnabledStates { get; set; } = TelemetryEngine.GetDefaultTaskEnabledMap();
     }
 
@@ -66,6 +67,7 @@ namespace NvidiaTelemetryReducer
         public TargetScope Scope { get; init; }
         public string PreInstallPath { get; init; } = "";
         public PluginCleanupMode PluginMode { get; init; } = PluginCleanupMode.DisableLoadOnly;
+        public bool StopNvTopps { get; init; }
         public List<TaskItem> SelectedTasks { get; init; } = new();
     }
 
@@ -75,6 +77,13 @@ namespace NvidiaTelemetryReducer
         public bool ServicesRestarted { get; set; }
         public int TasksExecuted { get; set; }
         public int TasksSkipped { get; set; }
+    }
+
+    // The thread may still be impersonating SYSTEM/TrustedInstaller. Nothing per-item should swallow this:
+    // it has to unwind the whole run (Execute's finally still starts the services again).
+    internal sealed class TrustedInstallerRevertException : Exception
+    {
+        public TrustedInstallerRevertException(string message) : base(message) { }
     }
 
     internal interface ITrustedInstallerScope : IDisposable
@@ -162,17 +171,26 @@ namespace NvidiaTelemetryReducer
         private bool _revertNeeded;
         private bool _isTrustedInstaller;
         private bool _disposed;
+        private Action<string, LogSeverity>? _log;
 
         public bool IsActive => _isTrustedInstaller;
 
         private TrustedInstallerScope() { }
 
         public static TrustedInstallerScope TryEnter(Action<string, LogSeverity> log) =>
-            TryEnter(log, name => Process.GetProcessesByName(name).FirstOrDefault());
+            TryEnter(log, FindFirstProcess);
+
+        // One winlogon per session: keep the first, dispose the rest so their handles don't wait for the GC.
+        private static Process? FindFirstProcess(string name)
+        {
+            var all = Process.GetProcessesByName(name);
+            for (int i = 1; i < all.Length; i++) all[i].Dispose();
+            return all.Length > 0 ? all[0] : null;
+        }
 
         internal static TrustedInstallerScope TryEnter(Action<string, LogSeverity> log, Func<string, Process?> findProcess)
         {
-            var scope = new TrustedInstallerScope();
+            var scope = new TrustedInstallerScope { _log = log };
             if (!TelemetryEngine.IsAdmin())
             {
                 log("[TI] Administrator privileges are required to elevate to TrustedInstaller.", LogSeverity.Warning);
@@ -225,7 +243,7 @@ namespace NvidiaTelemetryReducer
                     CloseHandle(sysDupToken);
                 }
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not TrustedInstallerRevertException)
             {
                 log($"[TI] Could not elevate to TrustedInstaller: {ex.Message}", LogSeverity.Warning);
                 scope.Dispose();
@@ -347,16 +365,29 @@ namespace NvidiaTelemetryReducer
             if (_disposed) return;
             _disposed = true;
 
-            if (_revertNeeded)
-            {
-                RevertToSelf();
-                _revertNeeded = false;
-            }
             _isTrustedInstaller = false;
-            if (_tiDupTokenHandle != IntPtr.Zero)
+            try
             {
-                CloseHandle(_tiDupTokenHandle);
-                _tiDupTokenHandle = IntPtr.Zero;
+                if (_revertNeeded)
+                {
+                    _revertNeeded = false;
+                    if (!RevertToSelf())
+                    {
+                        int err = Marshal.GetLastWin32Error();
+                        string msg = $"[TI] RevertToSelf failed (Win32 {err}), this thread may still be impersonating.";
+                        _log?.Invoke(msg, LogSeverity.Error);
+                        // Throw instead of carrying on: the run unwinds through Execute's finally and the services start again.
+                        throw new TrustedInstallerRevertException(msg);
+                    }
+                }
+            }
+            finally
+            {
+                if (_tiDupTokenHandle != IntPtr.Zero)
+                {
+                    CloseHandle(_tiDupTokenHandle);
+                    _tiDupTokenHandle = IntPtr.Zero;
+                }
             }
         }
     }
@@ -364,7 +395,7 @@ namespace NvidiaTelemetryReducer
     internal sealed class TelemetryEngine
     {
         public const string AppName = "NVTR Exostenza Edition™";
-        public const string AppVersion = "v0.0.5.1";
+        public const string AppVersion = "v0.0.6";
         public const string GitHubUrl = "https://github.com/NVTR-Dev/NVTR";
         public const string Developers = "Exostenza and Brian (indep-arg)";
         public const string InfoCredit = "m_w_h";
@@ -388,7 +419,44 @@ namespace NvidiaTelemetryReducer
             "NvContainerLocalSystem"
         };
 
-        public string SessionId { get; } = DateTime.Now.ToString("yyyyMMdd_HHmmss");
+        // Process name (no .exe) and what to call it in the UI. These two can keep files locked or write
+        // their own settings back over ours when they close, so the guide says to close them first.
+        private static readonly (string Process, string Name)[] NvidiaUiApps =
+        {
+            ("NVIDIA App", "NVIDIA App"),
+            ("nvcplui", "NVIDIA Control Panel")
+        };
+
+        public static List<string> FindOpenNvidiaApps() => FindOpenNvidiaApps(IsProcessRunning);
+
+        internal static List<string> FindOpenNvidiaApps(Func<string, bool> isRunning) =>
+            NvidiaUiApps.Where(app => isRunning(app.Process)).Select(app => app.Name).ToList();
+
+        public static Task<List<string>> WaitForNvidiaAppsToClose(TimeSpan timeout) =>
+            WaitForNvidiaAppsToClose(IsProcessRunning, timeout, TimeSpan.FromMilliseconds(500), Task.Delay);
+
+        // NVIDIA App needs a second or two to shut all its processes down after the window closes,
+        // so give it a moment before telling the user it's still open.
+        internal static async Task<List<string>> WaitForNvidiaAppsToClose(
+            Func<string, bool> isRunning, TimeSpan timeout, TimeSpan interval, Func<TimeSpan, Task> delay)
+        {
+            var open = FindOpenNvidiaApps(isRunning);
+            for (var waited = TimeSpan.Zero; open.Count > 0 && waited < timeout; waited += interval)
+            {
+                await delay(interval);
+                open = FindOpenNvidiaApps(isRunning);
+            }
+            return open;
+        }
+
+        private static bool IsProcessRunning(string processName)
+        {
+            var procs = Process.GetProcessesByName(processName);
+            foreach (var p in procs) p.Dispose();
+            return procs.Length > 0;
+        }
+
+        public string SessionId { get; } = DateTime.Now.ToString("yyyyMMdd_HHmmss", CultureInfo.InvariantCulture);
         public string BackupRoot { get; }
         public string SessionBackup { get; }
 
@@ -398,8 +466,10 @@ namespace NvidiaTelemetryReducer
 
         private bool _liveSystemModified;
         private string _activePreInstallPath = "";
+        private string? _preInstallRefusal;
         private TargetScope _activeScope = TargetScope.AfterInstallOnly;
         private PluginCleanupMode _activePluginMode = PluginCleanupMode.DisableLoadOnly;
+        private bool _activeStopNvTopps;
         private string _activeTaskId = "";
 
         // The -r -l N -p edit in Watchdog\Session Parameters (and the same line in the .INF). Undo checks forged
@@ -409,6 +479,8 @@ namespace NvidiaTelemetryReducer
 
         private readonly Func<Action<string, LogSeverity>, ITrustedInstallerScope> _enterTrustedInstaller;
         private readonly Func<UndoTargets> _undoTargets;
+        private readonly string _driverStoreRoot;
+        private readonly Func<bool> _isAdmin;
 
         public TelemetryEngine() : this(DataPaths.BackupRoot, new LedgerStore(DataPaths.LedgerPath)) { }
 
@@ -416,13 +488,17 @@ namespace NvidiaTelemetryReducer
             string backupRoot,
             LedgerStore ledger,
             Func<Action<string, LogSeverity>, ITrustedInstallerScope>? enterTrustedInstaller = null,
-            Func<UndoTargets>? undoTargets = null)
+            Func<UndoTargets>? undoTargets = null,
+            string? driverStoreRoot = null,
+            Func<bool>? isAdmin = null)
         {
             BackupRoot = backupRoot;
             SessionBackup = Path.Combine(BackupRoot, SessionId);
             Ledger = ledger;
             _enterTrustedInstaller = enterTrustedInstaller ?? TrustedInstallerScope.TryEnter;
             _undoTargets = undoTargets ?? DefaultUndoTargets;
+            _driverStoreRoot = Path.GetFullPath(driverStoreRoot ?? Path.Combine(Environment.SystemDirectory, "DriverStore", "FileRepository"));
+            _isAdmin = isAdmin ?? IsAdmin;
         }
 
         private UndoTargets DefaultUndoTargets()
@@ -443,8 +519,15 @@ namespace NvidiaTelemetryReducer
                 Environment.SpecialFolder.CommonApplicationData
             }.Select(Environment.GetFolderPath).Where(p => !string.IsNullOrWhiteSpace(p)).ToList();
 
-            return new UndoTargets(Path.GetFullPath(BackupRoot), live, protectedRoots);
+            string profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            return new UndoTargets(Path.GetFullPath(BackupRoot), live, protectedRoots,
+                string.IsNullOrWhiteSpace(profile) ? null : Path.GetDirectoryName(profile), profile);
         }
+
+        // Why the pre-install folder can't be patched, or null if it can. The data folder is the parent of the backups.
+        internal string? WhyPreInstallRefused(string path) =>
+            UndoPlanner.WhyPreInstallRootRefused(path, _undoTargets(),
+                Path.GetDirectoryName(Path.GetFullPath(BackupRoot)) ?? BackupRoot);
 
         // Every caller gets its own controllers and disposes them. These used to live in one static array that
         // the next caller disposed, so opening the Targets page mid-run killed the controllers the run was using
@@ -484,7 +567,6 @@ namespace NvidiaTelemetryReducer
             ["5"]  = false,
             ["6"]  = true,  // Default: ON with DisableLoadOnly
             ["7"]  = false,
-            ["8"]  = false,
             ["9"]  = true,
             ["10"] = true
         };
@@ -498,7 +580,6 @@ namespace NvidiaTelemetryReducer
             new() { Id = "5",  ScopeTag = "[POST-ONLY]", Name = "NVIDIA App MCP Server: Remove McpServerPlugin.dll & NvAppMcpServer.exe",    Enabled = false, RequiresAdmin = true,  IsPostInstallOnly = true },
             new() { Id = "6",  ScopeTag = "[POST-ONLY]", Name = "Driver Telemetry Plugins: DisableLoad reg / delete optional DLLs",          Enabled = true,  RequiresAdmin = true,  IsPostInstallOnly = true },
             new() { Id = "7",  ScopeTag = "[PRE-ONLY]",  Name = "INF files: Patch LogLevel, missing Watchdog LogLevel & -r -l # -p",         Enabled = false, RequiresAdmin = false, IsPreInstallOnly = true  },
-            new() { Id = "8",  ScopeTag = "[PRE-ONLY]",  Name = "INF inert flags: Set NvSupportNvtopps = 0 & NvSupportTelemetry = 0",        Enabled = false, RequiresAdmin = false, IsPreInstallOnly = true  },
             new() { Id = "9",  ScopeTag = "[POST-ONLY]", Name = "Post-install Registry: NvcDispCorePlugin & Watchdog LogLevel=0",            Enabled = true,  RequiresAdmin = true,  IsPostInstallOnly = true },
             new() { Id = "10", ScopeTag = "[PRE/POST]",  Name = "NvTelemetry.json: Replace prod.otel.kaizen.nvidia.com -> 0.0.0.0",          Enabled = true,  RequiresAdmin = true  }
         };
@@ -537,11 +618,11 @@ namespace NvidiaTelemetryReducer
                 }
 
                 loaded.PreInstallPath ??= "";
-                if (!Enum.IsDefined(typeof(TargetScope), loaded.Scope))
+                if (!Enum.IsDefined(loaded.Scope))
                 {
                     loaded.Scope = TargetScope.AfterInstallOnly;
                 }
-                if (!Enum.IsDefined(typeof(PluginCleanupMode), loaded.PluginMode))
+                if (!Enum.IsDefined(loaded.PluginMode))
                 {
                     loaded.PluginMode = PluginCleanupMode.DisableLoadOnly;
                 }
@@ -629,7 +710,7 @@ namespace NvidiaTelemetryReducer
                         File.Move(logPath, oldPath, overwrite: true);
                     }
 
-                    string stamp = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss");
+                    string stamp = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
                     File.AppendAllText(logPath, $"[{stamp}] {message}{Environment.NewLine}",
                         new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
                 }
@@ -643,7 +724,7 @@ namespace NvidiaTelemetryReducer
         public static void TryAppendCrashLog(string source, Exception ex)
         {
             var sb = new StringBuilder();
-            sb.AppendLine($"[ERROR] Unhandled exception in {source}: {ex.GetType().FullName}: {ex.Message}");
+            sb.AppendLine(CultureInfo.InvariantCulture, $"[ERROR] Unhandled exception in {source}: {ex.GetType().FullName}: {ex.Message}");
             if (!string.IsNullOrWhiteSpace(ex.StackTrace))
             {
                 sb.AppendLine(ex.StackTrace);
@@ -653,7 +734,7 @@ namespace NvidiaTelemetryReducer
             int depth = 1;
             while (inner != null && depth <= 5)
             {
-                sb.AppendLine($"  Inner[{depth}] {inner.GetType().FullName}: {inner.Message}");
+                sb.AppendLine(CultureInfo.InvariantCulture, $"  Inner[{depth}] {inner.GetType().FullName}: {inner.Message}");
                 if (!string.IsNullOrWhiteSpace(inner.StackTrace))
                 {
                     sb.AppendLine(inner.StackTrace);
@@ -677,7 +758,7 @@ namespace NvidiaTelemetryReducer
                     output,
                     Regex.Escape(userProfile.TrimEnd('\\')),
                     @"C:\Users\<USER>",
-                    RegexOptions.IgnoreCase);
+                    RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
             }
 
             string userName = Environment.UserName;
@@ -687,7 +768,7 @@ namespace NvidiaTelemetryReducer
                     output,
                     $@"(\\Users\\){Regex.Escape(userName)}(?=[\\/\s""']|$)",
                     "$1<USER>",
-                    RegexOptions.IgnoreCase);
+                    RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
             }
 
             return output;
@@ -707,13 +788,13 @@ namespace NvidiaTelemetryReducer
 
             var sb = new StringBuilder();
             sb.AppendLine("================================================================================");
-            sb.AppendLine($"{AppName} {AppVersion} — Issue Diagnostic Report");
+            sb.AppendLine(CultureInfo.InvariantCulture, $"{AppName} {AppVersion} — Issue Diagnostic Report");
             sb.AppendLine("================================================================================");
-            sb.AppendLine($"Generated (24h):   {DateTimeOffset.Now:yyyy-MM-dd HH:mm:ss zzz}");
-            sb.AppendLine($"App Version:       {AppVersion}");
-            sb.AppendLine($"GitHub:            {GitHubUrl}");
-            sb.AppendLine($"Guru3D Thread:     {Guru3DUrl}");
-            sb.AppendLine($"Username Scrubbed: {(scrubUserPaths ? "YES" : "NO")}");
+            sb.AppendLine(CultureInfo.InvariantCulture, $"Generated (24h):   {DateTimeOffset.Now:yyyy-MM-dd HH:mm:ss zzz}");
+            sb.AppendLine(CultureInfo.InvariantCulture, $"App Version:       {AppVersion}");
+            sb.AppendLine(CultureInfo.InvariantCulture, $"GitHub:            {GitHubUrl}");
+            sb.AppendLine(CultureInfo.InvariantCulture, $"Guru3D Thread:     {Guru3DUrl}");
+            sb.AppendLine(CultureInfo.InvariantCulture, $"Username Scrubbed: {(scrubUserPaths ? "YES" : "NO")}");
             sb.AppendLine();
 
             sb.AppendLine("--- USER REPORT ---");
@@ -725,40 +806,40 @@ namespace NvidiaTelemetryReducer
             sb.AppendLine();
 
             sb.AppendLine("--- ENVIRONMENT ---");
-            sb.AppendLine($"OS VersionString:  {Environment.OSVersion.VersionString}");
-            sb.AppendLine($"Windows Details:   {ReadWindowsBuildInfo()}");
-            sb.AppendLine($"64-bit OS / Proc:  {Environment.Is64BitOperatingSystem} / {Environment.Is64BitProcess}");
-            sb.AppendLine($"Runtime:           {RuntimeInformation.FrameworkDescription}");
-            sb.AppendLine($"Process Arch:      {RuntimeInformation.ProcessArchitecture}");
-            sb.AppendLine($"Admin Privileges:  {(IsAdmin() ? "YES" : "NO")}");
-            sb.AppendLine($"App Directory:     {MaybeScrub(AppContext.BaseDirectory)}");
+            sb.AppendLine(CultureInfo.InvariantCulture, $"OS VersionString:  {Environment.OSVersion.VersionString}");
+            sb.AppendLine(CultureInfo.InvariantCulture, $"Windows Details:   {ReadWindowsBuildInfo()}");
+            sb.AppendLine(CultureInfo.InvariantCulture, $"64-bit OS / Proc:  {Environment.Is64BitOperatingSystem} / {Environment.Is64BitProcess}");
+            sb.AppendLine(CultureInfo.InvariantCulture, $"Runtime:           {RuntimeInformation.FrameworkDescription}");
+            sb.AppendLine(CultureInfo.InvariantCulture, $"Process Arch:      {RuntimeInformation.ProcessArchitecture}");
+            sb.AppendLine(CultureInfo.InvariantCulture, $"Admin Privileges:  {(IsAdmin() ? "YES" : "NO")}");
+            sb.AppendLine(CultureInfo.InvariantCulture, $"App Directory:     {MaybeScrub(AppContext.BaseDirectory)}");
             sb.AppendLine();
 
             sb.AppendLine("--- ACTIVE CONFIGURATION ---");
-            sb.AppendLine($"Scope:             {activeScope}");
-            sb.AppendLine($"PluginMode (#6):   {activePluginMode}");
-            sb.AppendLine($"PreInstallPath:    {(string.IsNullOrWhiteSpace(preInstallPath) ? "(empty)" : MaybeScrub(preInstallPath))}");
+            sb.AppendLine(CultureInfo.InvariantCulture, $"Scope:             {activeScope}");
+            sb.AppendLine(CultureInfo.InvariantCulture, $"PluginMode (#6):   {activePluginMode}");
+            sb.AppendLine(CultureInfo.InvariantCulture, $"PreInstallPath:    {(string.IsNullOrWhiteSpace(preInstallPath) ? "(empty)" : MaybeScrub(preInstallPath))}");
             if (!string.IsNullOrWhiteSpace(preInstallPath))
             {
                 bool exists = Directory.Exists(preInstallPath);
-                sb.AppendLine($"PreInstall Exists: {(exists ? "YES" : "NO")}");
+                sb.AppendLine(CultureInfo.InvariantCulture, $"PreInstall Exists: {(exists ? "YES" : "NO")}");
                 if (exists)
                 {
                     var preDirs = GetPreInstallDisplayDriverDirs(preInstallPath);
-                    sb.AppendLine($"Display.Driver #:  {preDirs.Count}");
+                    sb.AppendLine(CultureInfo.InvariantCulture, $"Display.Driver #:  {preDirs.Count}");
                 }
             }
             sb.AppendLine("Tasks:");
             foreach (var t in Tasks)
             {
-                sb.AppendLine($"  #{t.Id,-2} [{(t.Enabled ? "ON " : "OFF")}] {t.ScopeTag,-11} (Admin:{(t.RequiresAdmin ? "Y" : "N")}) {t.Name}");
+                sb.AppendLine(CultureInfo.InvariantCulture, $"  #{t.Id,-2} [{(t.Enabled ? "ON " : "OFF")}] {t.ScopeTag,-11} (Admin:{(t.RequiresAdmin ? "Y" : "N")}) {t.Name}");
             }
             sb.AppendLine();
 
             string settingsPath = GetSettingsFilePath();
             sb.AppendLine("--- SAVED SETTINGS FILE ---");
-            sb.AppendLine($"Path:   {MaybeScrub(settingsPath)}");
-            sb.AppendLine($"Exists: {(File.Exists(settingsPath) ? "YES" : "NO")}");
+            sb.AppendLine(CultureInfo.InvariantCulture, $"Path:   {MaybeScrub(settingsPath)}");
+            sb.AppendLine(CultureInfo.InvariantCulture, $"Exists: {(File.Exists(settingsPath) ? "YES" : "NO")}");
             if (File.Exists(settingsPath))
             {
                 try
@@ -767,7 +848,7 @@ namespace NvidiaTelemetryReducer
                 }
                 catch (Exception ex)
                 {
-                    sb.AppendLine($"(Could not read settings.json: {ex.Message})");
+                    sb.AppendLine(CultureInfo.InvariantCulture, $"(Could not read settings.json: {ex.Message})");
                 }
             }
             sb.AppendLine();
@@ -778,13 +859,13 @@ namespace NvidiaTelemetryReducer
                 sb.AppendLine("Display Adapters (NVIDIA):");
                 foreach (string line in ReadNvidiaDriverInfo())
                 {
-                    sb.AppendLine($"  {line}");
+                    sb.AppendLine(CultureInfo.InvariantCulture, $"  {line}");
                 }
 
                 sb.AppendLine("Services:");
                 foreach (string svc in NvidiaServices)
                 {
-                    sb.AppendLine($"  {svc}: {GetServiceStatus(svc)}");
+                    sb.AppendLine(CultureInfo.InvariantCulture, $"  {svc}: {GetServiceStatus(svc)}");
                 }
 
                 sb.AppendLine("Detected After-Install Directories:");
@@ -797,28 +878,28 @@ namespace NvidiaTelemetryReducer
                 {
                     foreach (string dir in afterRoots)
                     {
-                        sb.AppendLine($"  - {MaybeScrub(dir)}");
+                        sb.AppendLine(CultureInfo.InvariantCulture, $"  - {MaybeScrub(dir)}");
                     }
                 }
 
                 sb.AppendLine("NVTR-Managed Registry Values (read-only):");
                 foreach (string regLine in ReadManagedRegistrySnapshot())
                 {
-                    sb.AppendLine($"  {regLine}");
+                    sb.AppendLine(CultureInfo.InvariantCulture, $"  {regLine}");
                 }
                 sb.AppendLine();
             }
 
             sb.AppendLine("--- BACKUP DIRECTORY STATUS ---");
-            sb.AppendLine($"SessionId:         {SessionId}");
-            sb.AppendLine($"SessionBackup:     {MaybeScrub(SessionBackup)}");
-            sb.AppendLine($"Session Exists:    {(Directory.Exists(SessionBackup) ? "YES" : "NO")}");
+            sb.AppendLine(CultureInfo.InvariantCulture, $"SessionId:         {SessionId}");
+            sb.AppendLine(CultureInfo.InvariantCulture, $"SessionBackup:     {MaybeScrub(SessionBackup)}");
+            sb.AppendLine(CultureInfo.InvariantCulture, $"Session Exists:    {(Directory.Exists(SessionBackup) ? "YES" : "NO")}");
             if (Directory.Exists(SessionBackup))
             {
                 string filesDir = Path.Combine(SessionBackup, "files");
                 string regDir = Path.Combine(SessionBackup, "reg");
-                sb.AppendLine($"Backed-up Files:   {CountFilesSafe(filesDir)}");
-                sb.AppendLine($"Backed-up Regs:    {CountFilesSafe(regDir)}");
+                sb.AppendLine(CultureInfo.InvariantCulture, $"Backed-up Files:   {CountFilesSafe(filesDir)}");
+                sb.AppendLine(CultureInfo.InvariantCulture, $"Backed-up Regs:    {CountFilesSafe(regDir)}");
             }
             sb.AppendLine();
 
@@ -827,7 +908,7 @@ namespace NvidiaTelemetryReducer
             sb.AppendLine();
 
             string logPath = GetDefaultLogFilePath();
-            sb.AppendLine($"--- PERSISTENT LOG FILE TAIL (last 200 lines): {MaybeScrub(logPath)} ---");
+            sb.AppendLine(CultureInfo.InvariantCulture, $"--- PERSISTENT LOG FILE TAIL (last 200 lines): {MaybeScrub(logPath)} ---");
             if (File.Exists(logPath))
             {
                 try
@@ -836,7 +917,7 @@ namespace NvidiaTelemetryReducer
                     int start = Math.Max(0, lines.Length - 200);
                     if (start > 0)
                     {
-                        sb.AppendLine($"(... omitted {start} earlier line(s) ...)");
+                        sb.AppendLine(CultureInfo.InvariantCulture, $"(... omitted {start} earlier line(s) ...)");
                     }
                     for (int i = start; i < lines.Length; i++)
                     {
@@ -845,7 +926,7 @@ namespace NvidiaTelemetryReducer
                 }
                 catch (Exception ex)
                 {
-                    sb.AppendLine($"(Could not read persistent log file: {ex.Message})");
+                    sb.AppendLine(CultureInfo.InvariantCulture, $"(Could not read persistent log file: {ex.Message})");
                 }
             }
             else
@@ -872,13 +953,19 @@ namespace NvidiaTelemetryReducer
             }
         }
 
-        public static void LogSessionStartupDiagnostics()
+        // Returns where the ledger was parked if this launch found it damaged, so the window can say so.
+        public static string? LogSessionStartupDiagnostics()
         {
-            foreach (string line in BuildStartupDiagnostics(DataPaths.DataRoot, new LedgerStore(DataPaths.LedgerPath)))
+            var ledger = new LedgerStore(DataPaths.LedgerPath);
+            foreach (string line in BuildStartupDiagnostics(DataPaths.DataRoot, ledger))
             {
                 TryAppendRawLogLine(line);
             }
+            return ledger.LastSetAside;
         }
+
+        internal static string FormatLedgerSetAsideWarning(string asidePath, string backupRoot) =>
+            $"changes.json couldn't be read, kept as {asidePath}. Undo can't see those changes; backups are still in {backupRoot}.";
 
         // First thing in nvtr.log every launch, so a pasted log already says what machine and state it came from.
         internal static List<string> BuildStartupDiagnostics(string dataRoot, LedgerStore ledger)
@@ -900,6 +987,11 @@ namespace NvidiaTelemetryReducer
             catch (Exception ex)
             {
                 lines.Add($"Ledger: (couldn't read {ledger.Path}: {ex.Message})");
+            }
+
+            if (ledger.LastSetAside != null)
+            {
+                lines.Add("[WARN] " + FormatLedgerSetAsideWarning(ledger.LastSetAside, Path.Combine(dataRoot, "backups")));
             }
 
             foreach (string driver in ReadNvidiaDriverInfo())
@@ -1017,11 +1109,11 @@ namespace NvidiaTelemetryReducer
             return principal.IsInRole(WindowsBuiltInRole.Administrator);
         }
 
-        private static bool IsDriverStorePath(string path)
-        {
-            string full = Path.GetFullPath(path);
-            return full.Contains(@"\System32\DriverStore\FileRepository\", StringComparison.OrdinalIgnoreCase);
-        }
+        // By prefix against the real DriverStore, both as written and where the path really lands: a path that
+        // merely contains "\System32\DriverStore\..." (say, under a user-writable NVIDIA folder), or one whose
+        // junction leads into or out of DriverStore, must never get TrustedInstaller rights.
+        private bool IsDriverStorePath(string path) =>
+            UndoPlanner.IsReallyUnder(path, _driverStoreRoot, PathResolver.FinalPath);
 
         private static string[] NvidiaStaticDirs()
         {
@@ -1131,7 +1223,7 @@ namespace NvidiaTelemetryReducer
 
         // Returns every service we sent a stop to, even if it hadn't finished stopping yet:
         // it will stop eventually and whoever stopped it has to start it again.
-        public List<string> StopNvidiaServices(Action<string, LogSeverity> log)
+        public static List<string> StopNvidiaServices(Action<string, LogSeverity> log)
         {
             var stoppedNames = new List<string>();
             if (!IsAdmin())
@@ -1182,7 +1274,7 @@ namespace NvidiaTelemetryReducer
         }
 
         // True only if every target service ended up running.
-        public bool StartNvidiaServices(Action<string, LogSeverity> log, IEnumerable<string>? serviceNames = null)
+        public static bool StartNvidiaServices(Action<string, LogSeverity> log, IEnumerable<string>? serviceNames = null)
         {
             if (!IsAdmin())
             {
@@ -1209,7 +1301,7 @@ namespace NvidiaTelemetryReducer
             return allRunning;
         }
 
-        public void RestartNvidiaServices(Action<string, LogSeverity> log)
+        public static void RestartNvidiaServices(Action<string, LogSeverity> log)
         {
             if (!IsAdmin())
             {
@@ -1309,11 +1401,26 @@ namespace NvidiaTelemetryReducer
             _activePreInstallPath = options.PreInstallPath;
             _activeScope = options.Scope;
             _activePluginMode = options.PluginMode;
+            _activeStopNvTopps = options.StopNvTopps;
 
             var summary = new RunSummary();
+
+            // Before anything else, so a refused folder never gets as far as stopping a service.
+            _preInstallRefusal = null;
+            if (_activeScope is TargetScope.PreInstallOnly or TargetScope.Both &&
+                !string.IsNullOrWhiteSpace(_activePreInstallPath) && Directory.Exists(_activePreInstallPath))
+            {
+                _preInstallRefusal = WhyPreInstallRefused(_activePreInstallPath);
+                if (_preInstallRefusal != null)
+                {
+                    log($"[ERROR] Not running: the pre-install folder '{_activePreInstallPath}' was refused, {_preInstallRefusal}.", LogSeverity.Error);
+                    return summary;
+                }
+            }
+
             var roots = GetActiveRoots();
 
-            log($"Session started — {AppName} {AppVersion} (Scope: {options.Scope}, Task #6 Mode: {options.PluginMode})", LogSeverity.Header);
+            log($"Session started — {AppName} {AppVersion} (Scope: {options.Scope}, Task #6 Mode: {options.PluginMode}, _NvTopps: {(options.StopNvTopps ? "stopped" : "left alone")})", LogSeverity.Header);
             log($"Backup directory: {SessionBackup}", LogSeverity.Info);
 
             bool touchLiveSystem = options.Scope is TargetScope.AfterInstallOnly or TargetScope.Both;
@@ -1340,7 +1447,6 @@ namespace NvidiaTelemetryReducer
                         case "5":  if (RunTask5McpServer(log)) summary.TasksExecuted++; else summary.TasksSkipped++; break;
                         case "6":  if (RunTask6DriverTelemetryPlugins(log)) summary.TasksExecuted++; else summary.TasksSkipped++; break;
                         case "7":  if (RunTask7InfPatch(log)) summary.TasksExecuted++; else summary.TasksSkipped++; break;
-                        case "8":  if (RunTask8InfInertFlags(log)) summary.TasksExecuted++; else summary.TasksSkipped++; break;
                         case "9":  if (RunTask9PostInstallRegistry(log)) summary.TasksExecuted++; else summary.TasksSkipped++; break;
                         case "10": RunTask10TelemetryEndpoint(roots, log); summary.TasksExecuted++; break;
                     }
@@ -1357,6 +1463,10 @@ namespace NvidiaTelemetryReducer
 
             summary.LiveSystemModified = _liveSystemModified;
             log($"Completed. Tasks run: {summary.TasksExecuted}, skipped: {summary.TasksSkipped}. Backups: {SessionBackup}", LogSeverity.Header);
+            if (summary.LiveSystemModified)
+            {
+                log("Heads up: a driver or NVIDIA App update puts these files back. Run NVTR again after updating either.", LogSeverity.Info);
+            }
             return summary;
         }
 
@@ -1366,7 +1476,8 @@ namespace NvidiaTelemetryReducer
 
             if (_activeScope is TargetScope.PreInstallOnly or TargetScope.Both)
             {
-                if (!string.IsNullOrWhiteSpace(_activePreInstallPath) && Directory.Exists(_activePreInstallPath))
+                if (!string.IsNullOrWhiteSpace(_activePreInstallPath) && Directory.Exists(_activePreInstallPath) &&
+                    _preInstallRefusal == null)
                 {
                     roots.Add(Path.GetFullPath(_activePreInstallPath));
                 }
@@ -1536,48 +1647,79 @@ namespace NvidiaTelemetryReducer
                     string origHash = Hashing.Sha256File(path);
                     string backupPath = BackupFile(path, origHash);
 
-                    if (IsDriverStorePath(path) && IsAdmin())
+                    bool written = false;
+                    try
                     {
-                        // Only the write itself runs as TrustedInstaller. Anything we create in here
-                        // (backups, the ledger) would end up owned by TI and we couldn't replace it later.
-                        using (var ti = _enterTrustedInstaller(log))
+                        if (IsDriverStorePath(path) && _isAdmin())
                         {
-                            if (!ti.IsActive)
+                            // Only the write itself runs as TrustedInstaller. Anything we create in here
+                            // (backups, the ledger) would end up owned by TI and we couldn't replace it later.
+                            using (var ti = _enterTrustedInstaller(log))
                             {
-                                log($"[WARN] Writing '{path}' without TrustedInstaller rights may fail with Access Denied.", LogSeverity.Warning);
+                                if (!ti.IsActive)
+                                {
+                                    log($"[WARN] Writing '{path}' without TrustedInstaller rights may fail with Access Denied.", LogSeverity.Warning);
+                                }
+                                File.WriteAllText(path, updated, detectedEncoding);
+                                written = true;
                             }
+                        }
+                        else
+                        {
                             File.WriteAllText(path, updated, detectedEncoding);
+                            written = true;
                         }
                     }
-                    else
+                    catch (TrustedInstallerRevertException) when (written)
                     {
-                        File.WriteAllText(path, updated, detectedEncoding);
+                        // The write landed and then the revert failed: the run stops, but the change has to be tracked.
+                        TryRecordFileChange(ChangeKind.FileModified, path, backupPath, origHash, origAttrs, log);
+                        throw;
                     }
 
-                    bool isLive = IsPathUnderAfterInstall(path);
-                    if (isLive)
-                    {
-                        _liveSystemModified = true;
-                    }
-
-                    RecordChange(new TrackedChange
-                    {
-                        Kind = ChangeKind.FileModified,
-                        IsLiveSystem = isLive,
-                        TargetPath = Path.GetFullPath(path),
-                        BackupPath = backupPath,
-                        OriginalSha256 = origHash,
-                        AfterSha256 = Hashing.Sha256File(path),
-                        OriginalAttributes = origAttrs
-                    });
+                    RecordFileChange(ChangeKind.FileModified, path, backupPath, origHash, origAttrs);
                     return true;
                 }
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not TrustedInstallerRevertException)
             {
                 log($"[WARN] Could not process '{path}': {ex.Message}", LogSeverity.Warning);
             }
             return false;
+        }
+
+        private void RecordFileChange(ChangeKind kind, string path, string backupPath, string origHash, FileAttributes origAttrs)
+        {
+            bool isLive = IsPathUnderAfterInstall(path);
+            if (isLive)
+            {
+                _liveSystemModified = true;
+            }
+
+            RecordChange(new TrackedChange
+            {
+                Kind = kind,
+                IsLiveSystem = isLive,
+                TargetPath = Path.GetFullPath(path),
+                BackupPath = backupPath,
+                OriginalSha256 = origHash,
+                AfterSha256 = kind == ChangeKind.FileModified ? Hashing.Sha256File(path) : null,
+                OriginalAttributes = origAttrs
+            });
+        }
+
+        // For the path where an exception is already on its way out: a failed ledger write mustn't hide it.
+        private void TryRecordFileChange(ChangeKind kind, string path, string backupPath, string origHash,
+            FileAttributes origAttrs, Action<string, LogSeverity> log)
+        {
+            try
+            {
+                RecordFileChange(kind, path, backupPath, origHash, origAttrs);
+            }
+            catch (Exception ex)
+            {
+                log($"[ERROR] '{path}' was changed but the ledger entry couldn't be written: {ex.Message}", LogSeverity.Error);
+            }
         }
 
         private bool TryDeleteFileWithRetry(string path, Action<string, LogSeverity> log)
@@ -1588,37 +1730,34 @@ namespace NvidiaTelemetryReducer
                 string origHash = Hashing.Sha256File(path);
                 string backupPath = BackupFile(path, origHash);
 
-                if (IsDriverStorePath(path) && IsAdmin())
+                bool deleted = false;
+                try
                 {
-                    using (var ti = _enterTrustedInstaller(log))
+                    if (IsDriverStorePath(path) && _isAdmin())
                     {
-                        if (!ti.IsActive)
+                        using (var ti = _enterTrustedInstaller(log))
                         {
-                            log($"[WARN] Deleting '{path}' without TrustedInstaller rights may fail with Access Denied.", LogSeverity.Warning);
+                            if (!ti.IsActive)
+                            {
+                                log($"[WARN] Deleting '{path}' without TrustedInstaller rights may fail with Access Denied.", LogSeverity.Warning);
+                            }
+                            File.Delete(path);
+                            deleted = true;
                         }
+                    }
+                    else
+                    {
                         File.Delete(path);
+                        deleted = true;
                     }
                 }
-                else
+                catch (TrustedInstallerRevertException) when (deleted)
                 {
-                    File.Delete(path);
+                    TryRecordFileChange(ChangeKind.FileDeleted, path, backupPath, origHash, origAttrs, log);
+                    throw;
                 }
 
-                bool isLive = IsPathUnderAfterInstall(path);
-                if (isLive)
-                {
-                    _liveSystemModified = true;
-                }
-
-                RecordChange(new TrackedChange
-                {
-                    Kind = ChangeKind.FileDeleted,
-                    IsLiveSystem = isLive,
-                    TargetPath = Path.GetFullPath(path),
-                    BackupPath = backupPath,
-                    OriginalSha256 = origHash,
-                    OriginalAttributes = origAttrs
-                });
+                RecordFileChange(ChangeKind.FileDeleted, path, backupPath, origHash, origAttrs);
                 return true;
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -1683,7 +1822,7 @@ namespace NvidiaTelemetryReducer
                         UndoRegistryEntry(entry, targets, summary, log);
                     }
                 }
-                catch (Exception ex)
+                catch (Exception ex) when (ex is not TrustedInstallerRevertException)
                 {
                     summary.Failed++;
                     log($"[UNDO] [ERROR] #{entry.Sequence} ({entry.Kind}) failed: {ex.Message}", LogSeverity.Error);
@@ -1733,6 +1872,25 @@ namespace NvidiaTelemetryReducer
             // skip above, not a forged ledger.
             if (Refused(entry, targets, summary, log)) return;
 
+            // Links on the way are fine (OneDrive, a junction to another drive); where the write really lands is what counts.
+            string? whyFinal = UndoPlanner.WhyFinalTargetRefused(entry, targets, PathResolver.FinalPath);
+            if (whyFinal != null)
+            {
+                summary.Failed++;
+                log($"[UNDO] [ERROR] #{entry.Sequence} refused: {whyFinal} ('{target}'). Left as is.", LogSeverity.Error);
+                return;
+            }
+
+            // Read the backup once and check those bytes, then write the same bytes: it can't be swapped in between,
+            // and nothing wrong ever reaches the target (or TrustedInstaller) in the first place.
+            byte[] backupBytes = File.ReadAllBytes(backup);
+            if (!string.Equals(Hashing.Sha256Bytes(backupBytes), entry.OriginalSha256, StringComparison.OrdinalIgnoreCase))
+            {
+                summary.Failed++;
+                log($"[UNDO] [ERROR] #{entry.Sequence} backup doesn't match what NVTR saved, left as is: '{target}' ({backup}).", LogSeverity.Error);
+                return;
+            }
+
             if (IsDriverStorePath(target))
             {
                 using (var ti = _enterTrustedInstaller(log))
@@ -1743,12 +1901,12 @@ namespace NvidiaTelemetryReducer
                         log($"[UNDO] [ERROR] #{entry.Sequence} not restored: couldn't get TrustedInstaller rights for '{target}'.", LogSeverity.Error);
                         return;
                     }
-                    RestoreFromBackup(entry, target, backup);
+                    RestoreFromBackup(entry, target, backupBytes);
                 }
             }
             else
             {
-                RestoreFromBackup(entry, target, backup);
+                RestoreFromBackup(entry, target, backupBytes);
             }
 
             // Ledger write and the re-hash stay outside the TI scope, same as apply.
@@ -1777,7 +1935,7 @@ namespace NvidiaTelemetryReducer
             return true;
         }
 
-        private static void RestoreFromBackup(TrackedChange entry, string target, string backup)
+        private static void RestoreFromBackup(TrackedChange entry, string target, byte[] backupBytes)
         {
             if (File.Exists(target))
             {
@@ -1793,7 +1951,7 @@ namespace NvidiaTelemetryReducer
                 if (!string.IsNullOrEmpty(parent)) Directory.CreateDirectory(parent);
             }
 
-            File.Copy(backup, target, overwrite: true);
+            File.WriteAllBytes(target, backupBytes);
             if (entry.OriginalAttributes.HasValue)
             {
                 try { File.SetAttributes(target, entry.OriginalAttributes.Value); } catch { }
@@ -2029,7 +2187,7 @@ namespace NvidiaTelemetryReducer
                             if (objStart >= 0 && objEnd > objStart)
                             {
                                 string objBody = outTxt.Substring(objStart, objEnd - objStart + 1);
-                                if (Regex.IsMatch(objBody, @"""logLevel""\s*:", RegexOptions.IgnoreCase))
+                                if (Regex.IsMatch(objBody, @"""logLevel""\s*:", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant))
                                 {
                                     return m.Value;
                                 }
@@ -2040,7 +2198,14 @@ namespace NvidiaTelemetryReducer
                         });
                     }
 
-                    outTxt = Regex.Replace(outTxt, @"(""(?i:logLevel)""\s*:\s*)[1-6]\b", "${1}0");
+                    outTxt = Regex.Replace(outTxt, @"(""(?i:logLevel)""\s*:\s*)[1-6]\b", "${1}0", RegexOptions.CultureInvariant);
+
+                    // From the guide (found by u/TRTSC): NVIDIA App's product-config.json uses "level" instead of LogLevel.
+                    // Only that file though, "level" means other things in other .json files.
+                    if (Path.GetFileName(f).Equals("product-config.json", StringComparison.OrdinalIgnoreCase))
+                    {
+                        outTxt = Regex.Replace(outTxt, @"(""level""\s*:\s*)""debug""", "${1}\"error\"");
+                    }
                     return outTxt;
                 }, log))
                 {
@@ -2118,6 +2283,12 @@ namespace NvidiaTelemetryReducer
             return true;
         }
 
+        // _NvTopps feeds NVIDIA App's Performance tab: stopped, the tab shows N/A for ~10 s before the numbers
+        // show up. So it's only stopped when the user asks for it.
+        internal static string[] PluginsToStop(bool stopNvTopps) => stopNvTopps
+            ? new[] { "_NvGSTPlugin", "_NvTopps", "_DisplayDriverRAS" }
+            : new[] { "_NvGSTPlugin", "_DisplayDriverRAS" };
+
         private bool RunTask6DriverTelemetryPlugins(Action<string, LogSeverity> log)
         {
             if (_activeScope == TargetScope.PreInstallOnly)
@@ -2126,7 +2297,7 @@ namespace NvidiaTelemetryReducer
                 return false;
             }
 
-            string[] baseNames = { "_NvGSTPlugin", "_NvTopps", "_DisplayDriverRAS" };
+            string[] baseNames = PluginsToStop(_activeStopNvTopps);
 
             if (_activePluginMode is PluginCleanupMode.DisableLoadOnly or PluginCleanupMode.Both)
             {
@@ -2188,10 +2359,20 @@ namespace NvidiaTelemetryReducer
                 return false;
             }
 
+            // The search follows junctions, so a Display.Driver found inside the folder can lead anywhere.
+            // Each one gets the same check as the pre-install folder itself.
+            driverDirs = driverDirs.Where(dir =>
+            {
+                string? why = WhyPreInstallRefused(dir);
+                if (why != null) log($"[WARN] Skipped '{dir}': {why}.", LogSeverity.Warning);
+                return why == null;
+            }).ToList();
+            if (driverDirs.Count == 0) return false;
+
             int changed = 0;
             var rxLogFile = new Regex(
                 @"^(?<indent>[ \t]*)HKR\s*,\s*""(?<sub>[^""]+)""\s*,\s*LogFile\s*,[^\r\n]+(?<nl>\r?\n)",
-                RegexOptions.Multiline | RegexOptions.IgnoreCase);
+                RegexOptions.Multiline | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
             foreach (string inf in EnumerateFilesSafe(driverDirs, "*.inf"))
             {
@@ -2201,7 +2382,7 @@ namespace NvidiaTelemetryReducer
                         txt,
                         @"(LogLevel\s*,\s*%REG_DWORD%\s*,\s*0x0000000)[1-6]\b",
                         "${1}0",
-                        RegexOptions.IgnoreCase);
+                        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
                     outTxt = Regex.Replace(outTxt, WatchdogLogLevelPattern, WatchdogLogLevelReplacement);
 
@@ -2217,7 +2398,7 @@ namespace NvidiaTelemetryReducer
                         string localBlock = outTxt.Substring(windowStart, windowEnd - windowStart);
                         string subPattern = $@"^\s*HKR\s*,\s*""{Regex.Escape(subk)}""\s*,\s*LogLevel\b";
 
-                        if (Regex.IsMatch(localBlock, subPattern, RegexOptions.Multiline | RegexOptions.IgnoreCase))
+                        if (Regex.IsMatch(localBlock, subPattern, RegexOptions.Multiline | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant))
                         {
                             return m.Value;
                         }
@@ -2234,40 +2415,6 @@ namespace NvidiaTelemetryReducer
             }
 
             log($"Summary: {changed} .INF file(s) updated. NOTE: NV_DISP.CAT must be re-signed for signed driver loading.", LogSeverity.Warning);
-            return true;
-        }
-
-        private bool RunTask8InfInertFlags(Action<string, LogSeverity> log)
-        {
-            if (_activeScope == TargetScope.AfterInstallOnly || string.IsNullOrWhiteSpace(_activePreInstallPath))
-            {
-                log("[SKIP] Task 8 applies pre-install only. Set a Pre-Install folder first.", LogSeverity.Warning);
-                return false;
-            }
-
-            var driverDirs = GetPreInstallDisplayDriverDirs(_activePreInstallPath);
-            if (driverDirs.Count == 0)
-            {
-                log($"[WARN] No Display.Driver folder found under '{_activePreInstallPath}'.", LogSeverity.Warning);
-                return false;
-            }
-
-            int changed = 0;
-            foreach (string inf in EnumerateFilesSafe(driverDirs, "*.inf"))
-            {
-                if (UpdateTextFileIfChanged(inf, txt =>
-                {
-                    string outTxt = Regex.Replace(txt, @"^(\s*NvSupportNvtopps\s*=\s*)1\b", "${1}0", RegexOptions.Multiline | RegexOptions.IgnoreCase);
-                    outTxt = Regex.Replace(outTxt, @"^(\s*NvSupportTelemetry\s*=\s*)1\b", "${1}0", RegexOptions.Multiline | RegexOptions.IgnoreCase);
-                    return outTxt;
-                }, log))
-                {
-                    changed++;
-                    log($"[INF-FLAG] Updated: {inf}", LogSeverity.Success);
-                }
-            }
-
-            log($"Summary: {changed} .INF file(s) updated.", LogSeverity.Info);
             return true;
         }
 
@@ -2324,7 +2471,7 @@ namespace NvidiaTelemetryReducer
             foreach (string f in EnumerateFilesSafe(roots, "NvTelemetry.json"))
             {
                 if (UpdateTextFileIfChanged(f, txt =>
-                    Regex.Replace(txt, @"prod\.otel\.kaizen\.nvidia\.com", "0.0.0.0", RegexOptions.IgnoreCase), log))
+                    Regex.Replace(txt, @"prod\.otel\.kaizen\.nvidia\.com", "0.0.0.0", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant), log))
                 {
                     changed++;
                     log($"[URL] Updated: {f}", LogSeverity.Success);
