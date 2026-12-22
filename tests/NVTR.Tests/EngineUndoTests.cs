@@ -400,6 +400,7 @@ public sealed class EngineUndoTests : IDisposable
     {
         string backup = _tmp.WriteFile(@"data\backups\s1\files\C\x\McpServerPlugin.dll", "dll bytes");
         string target = _tmp.Combine("nvidia", "Plugins", "aiuser", "McpServerPlugin.dll");
+        Directory.CreateDirectory(Path.GetDirectoryName(target)!);
         _ledger.Append(new TrackedChange
         {
             Kind = ChangeKind.FileDeleted,
@@ -487,6 +488,7 @@ public sealed class EngineUndoTests : IDisposable
     {
         string backup = _tmp.WriteFile(@"data\backups\s1\files\C\x\McpServerPlugin.dll", "dll bytes");
         string target = _tmp.Combine("nvidia", "Plugins", "aiuser", "McpServerPlugin.dll");
+        Directory.CreateDirectory(Path.GetDirectoryName(target)!);
         _ledger.Append(new TrackedChange
         {
             Kind = ChangeKind.FileDeleted,
@@ -500,6 +502,32 @@ public sealed class EngineUndoTests : IDisposable
 
         Assert.Equal(1, summary.Restored);
         Assert.Equal("dll bytes", File.ReadAllText(target));
+    }
+
+    // The second one is an old driver package: it used to be reported as a tampered changes.json.
+    [Theory]
+    [InlineData(@"nvidia\NVIDIA App\McpServer\NvAppMcpServer.exe")]
+    [InlineData(@"System32\DriverStore\FileRepository\nv_dispi.inf_amd64_old\Display.NvContainer\plugins\_NvTopps.dll")]
+    public void Undo_does_not_bring_back_a_folder_that_was_uninstalled(string relative)
+    {
+        string backup = _tmp.WriteFile(@"data\backups\s1\files\C\x\deleted.bin", "bytes");
+        string target = _tmp.Combine(relative);
+        _ledger.Append(new TrackedChange
+        {
+            Kind = ChangeKind.FileDeleted,
+            IsLiveSystem = true,
+            TargetPath = target,
+            BackupPath = backup,
+            OriginalSha256 = Hashing.Sha256File(backup)
+        });
+
+        Assert.Equal(1, NewEngine().CheckHistory().Count(HistoryState.ChangedSince));
+        var summary = NewEngine().UndoEntries(Log);
+
+        Assert.Equal((0, 1, 0), (summary.Restored, summary.SkippedExternal, summary.Failed));
+        Assert.False(Directory.Exists(Path.GetDirectoryName(target)));
+        Assert.Contains(_log, l => l.Contains("is gone"));
+        Assert.DoesNotContain(_log, l => l.Contains("may have been edited"));
     }
 
     [Fact]

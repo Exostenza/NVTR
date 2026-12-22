@@ -8,6 +8,7 @@ using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Threading;
 using Microsoft.Win32;
 
 namespace NvidiaTelemetryReducer
@@ -71,10 +72,20 @@ namespace NvidiaTelemetryReducer
         public bool ServicesRestarted { get; set; }
     }
 
+    // Not a damaged ledger: a newer NVTR saved it. Parking or rewriting it would lose that version's undo history.
+    internal sealed class NewerLedgerException : Exception
+    {
+        public NewerLedgerException(string message) : base(message) { }
+    }
+
     internal sealed class LedgerStore
     {
         // Same options as the first version: enums as numbers, PascalCase names. Changing this breaks old ledgers.
         private static readonly JsonSerializerOptions JsonOpts = new() { WriteIndented = true };
+
+        // Bump it when an older NVTR would misread or drop what we save. SchemaVersion has to stay a number at the
+        // top of the file, whatever else changes: it's all an older version looks at.
+        internal const int SupportedSchemaVersion = 1;
 
         private readonly object _lock = new();
 
@@ -82,6 +93,8 @@ namespace NvidiaTelemetryReducer
 
         // Where the last damaged ledger was parked, null if nothing was. Stays set until the app restarts.
         public string? LastSetAside { get; private set; }
+
+        internal Action WaitBeforeRetry { get; init; } = () => Thread.Sleep(50);
 
         public LedgerStore(string path) => Path = path;
 
@@ -119,6 +132,16 @@ namespace NvidiaTelemetryReducer
             }
         }
 
+        // For an entry whose change didn't happen after all.
+        public void Discard(long sequence)
+        {
+            lock (_lock)
+            {
+                var ledger = LoadUnlocked();
+                if (ledger.Changes.RemoveAll(c => c.Sequence == sequence) > 0) SaveUnlocked(ledger);
+            }
+        }
+
         public (int Pending, int Reverted, int Sessions) Counts()
         {
             var ledger = Load();
@@ -142,6 +165,8 @@ namespace NvidiaTelemetryReducer
             {
                 try
                 {
+                    // Before parsing the rest: a newer format may not parse here at all, and that isn't damage.
+                    ThrowIfNewer(json);
                     var ledger = JsonSerializer.Deserialize<ChangeLedger>(json, JsonOpts);
                     if (ledger?.Changes != null && !ledger.Changes.Contains(null!)) return ledger;
                 }
@@ -159,6 +184,20 @@ namespace NvidiaTelemetryReducer
             return new ChangeLedger();
         }
 
+        private static void ThrowIfNewer(string json)
+        {
+            using var doc = JsonDocument.Parse(json);
+            if (doc.RootElement.ValueKind == JsonValueKind.Object &&
+                doc.RootElement.TryGetProperty(nameof(ChangeLedger.SchemaVersion), out var version) &&
+                version.ValueKind == JsonValueKind.Number &&
+                version.TryGetInt32(out int number) && number > SupportedSchemaVersion)
+            {
+                throw new NewerLedgerException(
+                    $"changes.json was saved by a newer NVTR (format {number}, this version knows up to {SupportedSchemaVersion}). " +
+                    "Use the newer version to apply or undo changes. Nothing was changed.");
+            }
+        }
+
         private void SaveUnlocked(ChangeLedger ledger)
         {
             string? dir = System.IO.Path.GetDirectoryName(Path);
@@ -173,7 +212,20 @@ namespace NvidiaTelemetryReducer
                 stream.Write(bytes, 0, bytes.Length);
                 stream.Flush(flushToDisk: true);
             }
-            File.Move(tmp, Path, overwrite: true);
+
+            // An antivirus or a backup tool can hold it for a moment right after the last save.
+            for (int attempt = 1; ; attempt++)
+            {
+                try
+                {
+                    File.Move(tmp, Path, overwrite: true);
+                    return;
+                }
+                catch (Exception ex) when (attempt < 5 && ex is (IOException or UnauthorizedAccessException))
+                {
+                    WaitBeforeRetry();
+                }
+            }
         }
     }
 

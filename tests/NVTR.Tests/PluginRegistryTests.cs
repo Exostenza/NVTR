@@ -13,7 +13,7 @@ public sealed class PluginRegistryTests
     {
         Assert.Equal(
             new[] { Svc, Svc + @"\Parameters\LocalSystem", Svc + @"\Parameters\Session" },
-            TelemetryEngine.PluginRegistryRoots);
+            PluginRegistry.PluginRegistryRoots);
     }
 
     [Fact]
@@ -21,11 +21,11 @@ public sealed class PluginRegistryTests
     {
         Assert.Equal(
             new[] { Svc + @"\Parameters\Session\_NvGSTPlugin", Svc + @"\Parameters\Session" },
-            TelemetryEngine.EmptyKeysToRemove(Svc + @"\Parameters\Session\_NvGSTPlugin"));
+            PluginRegistry.EmptyKeysToRemove(Svc + @"\Parameters\Session\_NvGSTPlugin"));
     }
 
-    // _NvTopps is in the guide, so it's stopped by default. The only side effect found: NVIDIA App's
-    // Performance tab shows dots, then N/A, and fills in ~10 s later. Users can keep it running.
+    // _NvTopps is in the guide, so it's stopped by default. Automatic Tuning in NVIDIA App doesn't load without it
+    // and the Performance tab is slow to fill in, so users can keep it running.
     [Fact]
     public void Nvtopps_is_stopped_by_default()
     {
@@ -36,13 +36,13 @@ public sealed class PluginRegistryTests
     [Fact]
     public void Keeping_nvtopps_leaves_it_out()
     {
-        Assert.Equal(new[] { "_NvGSTPlugin", "_DisplayDriverRAS" }, TelemetryEngine.PluginsToStop(stopNvTopps: false));
+        Assert.Equal(new[] { "_NvGSTPlugin", "_DisplayDriverRAS" }, PluginRegistry.PluginsToStop(stopNvTopps: false));
     }
 
     [Fact]
     public void Stopping_nvtopps_puts_it_back_in_the_list()
     {
-        Assert.Equal(new[] { "_NvGSTPlugin", "_NvTopps", "_DisplayDriverRAS" }, TelemetryEngine.PluginsToStop(stopNvTopps: true));
+        Assert.Equal(new[] { "_NvGSTPlugin", "_NvTopps", "_DisplayDriverRAS" }, PluginRegistry.PluginsToStop(stopNvTopps: true));
     }
 
     // 0.0.6 saved "StopNvTopps": false for everyone, since that was its default. That old value
@@ -51,7 +51,7 @@ public sealed class PluginRegistryTests
     public void Settings_saved_by_0_0_6_go_back_to_stopping_nvtopps()
     {
         var loaded = System.Text.Json.JsonSerializer.Deserialize<AppSettings>(
-            """{ "PluginMode": "DisableLoadOnly", "StopNvTopps": false }""", TelemetryEngine.SettingsJsonOptions)!;
+            """{ "PluginMode": "DisableLoadOnly", "StopNvTopps": false }""", SettingsStore.SettingsJsonOptions)!;
 
         Assert.False(loaded.KeepNvTopps);
     }
@@ -62,6 +62,6 @@ public sealed class PluginRegistryTests
     [InlineData(Svc + @"\Parameters\LocalSystem\Watchdog")]
     public void Other_keys_only_remove_themselves(string subKey)
     {
-        Assert.Equal(new[] { subKey }, TelemetryEngine.EmptyKeysToRemove(subKey));
+        Assert.Equal(new[] { subKey }, PluginRegistry.EmptyKeysToRemove(subKey));
     }
 }

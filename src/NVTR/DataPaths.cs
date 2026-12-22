@@ -17,6 +17,7 @@ namespace NvidiaTelemetryReducer
         public static string DataRoot => _dataRoot ?? throw NotInitialized();
         public static string BackupRoot => Path.Combine(DataRoot, "backups");
         public static string LedgerPath => Path.Combine(DataRoot, "changes.json");
+        public static string StoppedServicesPath => Path.Combine(DataRoot, "services-stopped.txt");
 
         // v0.0.3 and v0.0.4 kept backups here, where Windows cleanup can wipe them.
         public static string LegacyTempBackupRoot => _legacyTempBackupRoot ?? throw NotInitialized();

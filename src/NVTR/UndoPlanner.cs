@@ -28,14 +28,15 @@ namespace NvidiaTelemetryReducer
     // The rule: only put things back if they're still exactly how NVTR left them.
     internal static class UndoPlanner
     {
-        public static UndoAction ForFile(TrackedChange c, bool backupExists, string? currentSha256)
+        public static UndoAction ForFile(TrackedChange c, bool backupExists, string? currentSha256, bool folderExists = true)
         {
             if (!backupExists) return UndoAction.FailMissingBackup;
             if (currentSha256 != null && SameHash(currentSha256, c.OriginalSha256)) return UndoAction.AlreadyOriginal;
 
             if (c.Kind == ChangeKind.FileDeleted)
             {
-                return currentSha256 == null ? UndoAction.Restore : UndoAction.SkipChangedExternally;
+                // No folder means NVIDIA App or that driver was uninstalled: one lone file back in there helps nobody.
+                return currentSha256 == null && folderExists ? UndoAction.Restore : UndoAction.SkipChangedExternally;
             }
 
             // A file we modified that's gone now: the driver/app removed it, putting an old copy back isn't our call.
@@ -269,7 +270,7 @@ namespace NvidiaTelemetryReducer
                 // The only edit NVTR makes to Parameters is the -l digit, so the old value has to turn into the
                 // new one under that exact rule. Otherwise a forged entry could "restore" extra arguments.
                 case "Parameters" when c.ValueExistedBefore && c.PreviousValueData != null &&
-                    Regex.Replace(c.PreviousValueData, TelemetryEngine.WatchdogLogLevelPattern, TelemetryEngine.WatchdogLogLevelReplacement) == c.NewValueData:
+                    Regex.Replace(c.PreviousValueData, TextEdits.WatchdogLogLevelPattern, TextEdits.WatchdogLogLevelReplacement) == c.NewValueData:
                     return null;
 
                 default:
