@@ -81,6 +81,16 @@ namespace NvidiaTelemetryReducer
 
         public static bool NviIsSet(string txt) => Regex.IsMatch(txt, @"""LogLevel""\s+value\s*=\s*""0""");
 
+        // These six come with NVIDIA App. The ones the driver leaves in Installer2 never had a LogLevel.
+        private static readonly string[] NviWithLogLevel =
+        {
+            "MessageBus.nvi", "NvContainerAIUser.nvi", "NvContainerLocalSystem.nvi",
+            "NvContainerSession.nvi", "NvContainerUser.nvi", "ShadowPlay.nvi"
+        };
+
+        public static bool NviUsuallyHasIt(string path) =>
+            NviWithLogLevel.Contains(Path.GetFileName(path), StringComparer.OrdinalIgnoreCase);
+
         // Task 4
         private static readonly Regex ArgumentsLogLevel = new(@"^([ \t]*-l[ \t]*\r?\n[ \t]*)[1-6]([ \t]*\r?)$", RegexOptions.Multiline);
 

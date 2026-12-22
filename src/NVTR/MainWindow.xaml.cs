@@ -186,14 +186,58 @@ namespace NvidiaTelemetryReducer
                 message = StartupDiagnostics.FormatLedgerSetAsideWarning(late, DataPaths.BackupRoot);
                 AppendLog("[WARN] " + message, LogSeverity.Warning);
             }
-            if (message == null)
-            {
-                _ = Dispatcher.BeginInvoke(_checkOldHistory ? OfferCleanStart : OfferReapply);
-                return;
-            }
+            Dispatcher.BeginInvoke(() => AskOnLaunch(message, title));
+        }
 
-            Dispatcher.BeginInvoke(() => MessageBox.Show(this, message, title,
-                MessageBoxButton.OK, MessageBoxImage.Warning));
+        // One at a time, and the services first: until they run, parts of NVIDIA's software don't work.
+        private async void AskOnLaunch(string? ledgerMessage, string title)
+        {
+            await OfferServiceStartAsync();
+
+            if (ledgerMessage != null) MessageBox.Show(this, ledgerMessage, title, MessageBoxButton.OK, MessageBoxImage.Warning);
+            else if (_checkOldHistory) OfferCleanStart();
+            else OfferReapply();
+        }
+
+        private async Task OfferServiceStartAsync()
+        {
+            if (_isBusy || !Elevation.IsAdmin()) return;
+            try
+            {
+                var left = NvidiaServiceControl.FindLeftStopped();
+                if (left.Count == 0) return;
+
+                AppendLog($"[WARN] Still stopped since an earlier run: {string.Join(", ", left)}.", LogSeverity.Warning);
+                var answer = MessageBox.Show(this, StoppedServices.Question(left), "NVIDIA services stopped",
+                    MessageBoxButton.YesNo, MessageBoxImage.Warning);
+                if (answer != MessageBoxResult.Yes)
+                {
+                    NvidiaServiceControl.ForgetLeftStopped();
+                    return;
+                }
+
+                bool running = false;
+                SetBusy(true, "Starting NVIDIA services...");
+                try
+                {
+                    running = await Task.Run(() => NvidiaServiceControl.StartNvidiaServices(AppendLog, left));
+                }
+                finally
+                {
+                    SetBusy(false, running ? "NVIDIA services started." : "Some NVIDIA services didn't start.");
+                    RefreshTargetsView();
+                }
+                if (!running)
+                {
+                    MessageBox.Show(this, "Some services didn't start, the Activity Log says which ones. Restarting Windows usually fixes it.",
+                        "NVIDIA services stopped", MessageBoxButton.OK, MessageBoxImage.Warning);
+                }
+            }
+            catch (Exception ex)
+            {
+                AppendLog($"[WARN] Couldn't check if NVIDIA services were left stopped: {ex.Message}", LogSeverity.Warning);
+                LogFile.TryAppendCrashLog("OfferServiceStartAsync", ex);
+            }
         }
 
         private async void OfferCleanStart()
@@ -803,11 +847,6 @@ namespace NvidiaTelemetryReducer
             await ExecuteSelectedTasksAsync("Tasks");
         }
 
-        // Failing to drop TrustedInstaller can leave NVTR's own threads running with its rights.
-        private static string ErrorText(Exception ex) => ex is TrustedInstallerRevertException
-            ? ex.Message + "\n\nClose and reopen NVTR before doing anything else."
-            : ex.Message;
-
         // reapply only touches what's installed, even if the saved scope points at an extracted installer.
         private async Task ExecuteSelectedTasksAsync(string sourceLabel, bool reapply = false)
         {
@@ -916,7 +955,7 @@ namespace NvidiaTelemetryReducer
             {
                 AppendLog($"[ERROR] Unhandled failure: {ex.Message}", LogSeverity.Error);
                 LogFile.TryAppendCrashLog($"ExecuteSelectedTasksAsync ({sourceLabel})", ex);
-                MessageBox.Show(this, ErrorText(ex), "Execution Error", MessageBoxButton.OK, MessageBoxImage.Error);
+                MessageBox.Show(this, ex.Message, "Execution Error", MessageBoxButton.OK, MessageBoxImage.Error);
             }
             finally
             {
@@ -1038,7 +1077,7 @@ namespace NvidiaTelemetryReducer
             {
                 AppendLog($"[ERROR] Undo failed: {ex.Message}", LogSeverity.Error);
                 LogFile.TryAppendCrashLog("RunUndoAsync", ex);
-                MessageBox.Show(this, ErrorText(ex), "Undo Error", MessageBoxButton.OK, MessageBoxImage.Error);
+                MessageBox.Show(this, ex.Message, "Undo Error", MessageBoxButton.OK, MessageBoxImage.Error);
             }
             finally
             {

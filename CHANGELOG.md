@@ -4,17 +4,25 @@
 
 ### Known issues
 
-- NVIDIA App's Automatic Tuning doesn't load with `_NvTopps` stopped (#6, the default). To use it, undo all changes, turn off "Stop _NvTopps too" in #6 and run the tasks again. Based on Brian's tests with an RTX 3070 and driver 621.47.
+- NVIDIA App's Automatic Tuning doesn't load while `_NvTopps` is stopped (#6, the default). If you use it, undo all changes, turn off "Stop _NvTopps too" in #6 and run the tasks again. Based on Brian's tests with an RTX 3070 and driver 621.47.
 
 ### Added
 
-- After a run, NVTR says how many changes it made, how many were already set and how many failed. It also warns if a setting isn't where it should be, which usually means NVIDIA moved or renamed it.
-- If the NVIDIA driver changed since the last run, NVTR asks on launch if you want to apply your tasks again.
+- After a run, NVTR tells you how many changes it made, how many were already set and how many failed. It also warns you if NVIDIA seems to have moved or renamed a setting.
+- If your NVIDIA driver changed since the last run, NVTR offers to apply your tasks again when you open it.
+- The first time you open this version after an older one, NVTR offers to undo the old changes so you can start clean. You can say no, your changes keep working.
+- If NVTR closes in the middle of a run and leaves NVIDIA services stopped, it offers to start them the next time you open it.
 
 ### Changed
 
-- One registry value or task that fails no longer stops the rest of the run.
-- Undo is now called "Undo All Changes" and it's on the Basic Mode and Tasks pages, next to the buttons that apply. It used to be in the Activity Log, where it was easy to miss.
+- Undo is now called "Undo All Changes" and it's on the Basic Mode and Tasks pages. It used to be in the Activity Log, where it was easy to miss.
+- If one change fails, NVTR carries on with the rest.
+- If NVTR or the PC shuts down in the middle of a run, you can still undo what was already changed.
+
+### Fixed
+
+- Undo no longer puts files back into the folder of an NVIDIA App or driver you've uninstalled.
+- From this version on, NVTR won't touch undo history saved by a newer NVTR. It asks you to use the newer one instead.
 
 ## [0.0.6.1] - 2026-12-21
 

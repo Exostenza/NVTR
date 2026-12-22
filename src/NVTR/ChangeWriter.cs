@@ -242,14 +242,22 @@ namespace NvidiaTelemetryReducer
                 {
                     // Only the change itself runs as TrustedInstaller. Anything we create in here
                     // (backups, the ledger) would end up owned by TI and we couldn't replace it later.
-                    using (var ti = _enterTrustedInstaller(log))
+                    bool hadRights = true;
+                    try
                     {
-                        if (!ti.IsActive)
+                        TrustedInstallerThread.Run(_enterTrustedInstaller, log, active =>
                         {
-                            log($"[WARN] {(updated == null ? "Deleting" : "Writing")} '{path}' without TrustedInstaller rights may fail with Access Denied.", LogSeverity.Warning);
+                            hadRights = active;
+                            WriteOrDelete(path, original, updated);
+                            done = true;
+                        });
+                    }
+                    finally
+                    {
+                        if (!hadRights)
+                        {
+                            log($"[WARN] {(updated == null ? "Deleting" : "Writing")} '{path}' without TrustedInstaller rights, that may fail with Access Denied.", LogSeverity.Warning);
                         }
-                        WriteOrDelete(path, original, updated);
-                        done = true;
                     }
                 }
                 else

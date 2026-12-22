@@ -4,7 +4,7 @@ using NvidiaTelemetryReducer;
 
 namespace NVTR.Tests;
 
-// If the TrustedInstaller revert fails the thread may still be impersonating, so the run has to stop,
+// If Windows cannot drop the TrustedInstaller rights something is very wrong, so the run has to stop,
 // not log a warning for that one file and carry on with the next.
 public sealed class EngineRevertFailureTests : IDisposable
 {
