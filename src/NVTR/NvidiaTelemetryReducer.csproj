@@ -11,7 +11,7 @@
     <ApplicationIcon>Assets\nvtr.ico</ApplicationIcon>
     <AssemblyName>NvidiaTelemetryReducer</AssemblyName>
     <!-- The only place the version is written. The app reads it from here. -->
-    <Version>0.0.6.1</Version>
+    <Version>0.9.0</Version>
     <Product>NVTR Exostenza Edition™</Product>
     <Description>NVIDIA App &amp; Driver Telemetry Reducer</Description>
     <Copyright>Copyright (C) 2026 Exostenza and Brian (indep-arg)</Copyright>
