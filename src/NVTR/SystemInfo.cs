@@ -40,27 +40,11 @@ namespace NvidiaTelemetryReducer
         internal static List<string> ReadNvidiaDriverInfo()
         {
             var results = new List<string>();
-            const string displayClass = @"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}";
             try
             {
-                using var root = Registry.LocalMachine.OpenSubKey(displayClass);
-                if (root == null)
+                foreach (var (desc, ver, date) in NvidiaAdapters(Registry.LocalMachine))
                 {
-                    results.Add("(display adapter class key unavailable)");
-                    return results;
-                }
-
-                foreach (string subName in root.GetSubKeyNames())
-                {
-                    if (subName.Length != 4 || !subName.All(char.IsDigit)) continue;
-                    using var dev = root.OpenSubKey(subName);
-                    if (dev == null) continue;
-                    string provider = dev.GetValue("ProviderName")?.ToString() ?? "";
-                    if (!provider.Contains("NVIDIA", StringComparison.OrdinalIgnoreCase)) continue;
-                    string desc = dev.GetValue("DriverDesc")?.ToString() ?? "(unknown)";
-                    string ver = dev.GetValue("DriverVersion")?.ToString() ?? "(unknown)";
-                    string date = dev.GetValue("DriverDate")?.ToString() ?? "(unknown)";
-                    results.Add($"{desc} | DriverVersion={ver} | DriverDate={date}");
+                    results.Add($"{desc ?? "(unknown)"} | DriverVersion={ver ?? "(unknown)"} | DriverDate={date ?? "(unknown)"}");
                 }
             }
             catch (Exception ex)
@@ -70,6 +54,45 @@ namespace NvidiaTelemetryReducer
 
             if (results.Count == 0) results.Add("(no NVIDIA display adapter entry found)");
             return results;
+        }
+
+        // null if it can't tell. Sorted and without repeats: two cards usually share a driver, and the order can change.
+        internal static string? ReadNvidiaDriverVersion(RegistryKey? hive = null)
+        {
+            try
+            {
+                var versions = NvidiaAdapters(hive ?? Registry.LocalMachine)
+                    .Select(a => a.Version)
+                    .Where(v => !string.IsNullOrWhiteSpace(v))
+                    .Distinct()
+                    .Order(StringComparer.Ordinal)
+                    .ToList();
+                return versions.Count == 0 ? null : string.Join(", ", versions);
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        private static List<(string? Desc, string? Version, string? Date)> NvidiaAdapters(RegistryKey hive)
+        {
+            const string displayClass = @"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}";
+            var adapters = new List<(string?, string?, string?)>();
+            using var root = hive.OpenSubKey(displayClass);
+            if (root == null) return adapters;
+
+            foreach (string subName in root.GetSubKeyNames())
+            {
+                if (subName.Length != 4 || !subName.All(char.IsDigit)) continue;
+                using var dev = root.OpenSubKey(subName);
+                if (dev == null) continue;
+                string provider = dev.GetValue("ProviderName")?.ToString() ?? "";
+                if (!provider.Contains("NVIDIA", StringComparison.OrdinalIgnoreCase)) continue;
+                adapters.Add((dev.GetValue("DriverDesc")?.ToString(), dev.GetValue("DriverVersion")?.ToString(),
+                    dev.GetValue("DriverDate")?.ToString()));
+            }
+            return adapters;
         }
     }
 }

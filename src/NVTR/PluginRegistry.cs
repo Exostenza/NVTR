@@ -32,8 +32,8 @@ namespace NvidiaTelemetryReducer
             }
         }
 
-        // _NvTopps is in the guide, so it's stopped by default. Side effect: NVIDIA App's Performance tab shows
-        // N/A for ~10 s before the numbers show up (it still works). Users can keep it running.
+        // _NvTopps is in the guide, so it's stopped by default. Side effects in NVIDIA App: Automatic Tuning never
+        // finishes loading, and the Performance tab shows N/A for ~10 s. Users can keep it running.
         internal static string[] PluginsToStop(bool stopNvTopps) => stopNvTopps
             ? new[] { "_NvGSTPlugin", "_NvTopps", "_DisplayDriverRAS" }
             : new[] { "_NvGSTPlugin", "_DisplayDriverRAS" };

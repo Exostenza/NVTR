@@ -47,6 +47,8 @@ namespace NvidiaTelemetryReducer
         public PluginCleanupMode PluginMode { get; set; } = PluginCleanupMode.DisableLoadOnly;
         // Named Keep (not Stop) so the "StopNvTopps": false that 0.0.6 saved for everyone is just ignored.
         public bool KeepNvTopps { get; set; }
+        // The driver NVTR last ran on, or the one the user said no to. null after an undo: nothing to apply again.
+        public string? LastDriver { get; set; }
         public Dictionary<string, bool> TaskEnabledStates { get; set; } = TaskCatalog.GetDefaultTaskEnabledMap();
     }
 
@@ -63,6 +65,7 @@ namespace NvidiaTelemetryReducer
     {
         public bool LiveSystemModified { get; set; }
         public bool ServicesRestarted { get; set; }
+        public RunCounts Counts { get; set; } = new();
         public int TasksExecuted { get; set; }
         public int TasksSkipped { get; set; }
     }

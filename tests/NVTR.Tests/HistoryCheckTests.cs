@@ -38,7 +38,7 @@ public sealed class HistoryCheckTests : IDisposable
     {
         string path = _tmp.Combine("nvidia", name);
         if (!File.Exists(path)) _tmp.WriteFile(@"nvidia\" + name, from);
-        Assert.True(_engine.Writer.UpdateTextFileIfChanged(path, _ => to, NoLog));
+        Assert.Equal(EditResult.Changed, _engine.Writer.EditTextFile(path, _ => to, _ => false, NoLog));
         return path;
     }
 

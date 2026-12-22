@@ -17,6 +17,9 @@ namespace NvidiaTelemetryReducer
         public static string Conf(string txt) =>
             Regex.Replace(txt, @"(""LogLevel""\s*:\s*)[1-6]\b", "${1}0");
 
+        // The ones below ending in "IsSet" tell "nothing to do, it's already right" from "that setting isn't here".
+        public static bool ConfIsSet(string txt) => Regex.IsMatch(txt, @"""LogLevel""\s*:\s*0\b");
+
         // Task 2
         private static readonly Regex LogSizeLimitLine = new(
             @"^(?<indent>[ \t]*)""logSizeLimit""\s*:\s*(?<val>\d+)(?<comma>[ \t]*,)?(?<trailing>[ \t]*)(?<nl>\r?\n)",
@@ -54,21 +57,36 @@ namespace NvidiaTelemetryReducer
 
             // From the guide (found by u/TRTSC): NVIDIA App's product-config.json uses "level" instead of LogLevel.
             // Only that file though, "level" means other things in other .json files.
-            if (Path.GetFileName(path).Equals("product-config.json", StringComparison.OrdinalIgnoreCase))
+            if (IsProductConfig(path))
             {
                 outTxt = Regex.Replace(outTxt, @"(""level""\s*:\s*)""debug""", "${1}\"error\"");
             }
             return outTxt;
         }
 
+        public static bool JsonIsSet(string txt, string path) =>
+            Regex.IsMatch(txt, @"""(?i:logLevel)""\s*:\s*0\b", RegexOptions.CultureInvariant) ||
+            (IsProductConfig(path) && Regex.IsMatch(txt, @"""level""\s*:\s*""error"""));
+
+        private static bool IsProductConfig(string path) =>
+            Path.GetFileName(path).Equals("product-config.json", StringComparison.OrdinalIgnoreCase);
+
+        // NVIDIA App's files that always have something for task 2.
+        public static bool JsonShouldHaveIt(string path) =>
+            IsProductConfig(path) || Path.GetFileName(path).Equals("NvTelemetry.json", StringComparison.OrdinalIgnoreCase);
+
         // Task 3
         public static string Nvi(string txt) =>
             Regex.Replace(txt, @"(""LogLevel""\s+value\s*=\s*"")[1-6]("")", "${1}0${2}");
+
+        public static bool NviIsSet(string txt) => Regex.IsMatch(txt, @"""LogLevel""\s+value\s*=\s*""0""");
 
         // Task 4
         private static readonly Regex ArgumentsLogLevel = new(@"^([ \t]*-l[ \t]*\r?\n[ \t]*)[1-6]([ \t]*\r?)$", RegexOptions.Multiline);
 
         public static string Arguments(string txt) => ArgumentsLogLevel.Replace(txt, "${1}0${2}");
+
+        public static bool ArgumentsIsSet(string txt) => Regex.IsMatch(txt, @"^[ \t]*-l[ \t]*\r?\n[ \t]*0[ \t]*\r?$", RegexOptions.Multiline);
 
         // Task 7
         private static readonly Regex InfLogFileLine = new(
@@ -108,12 +126,19 @@ namespace NvidiaTelemetryReducer
             return outTxt;
         }
 
+        public static bool InfIsSet(string txt) =>
+            Regex.IsMatch(txt, @"LogLevel\s*,\s*%REG_DWORD%\s*,\s*0x00000000\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
         // Task 9, and the same line in the .INF
         public static string WatchdogParameters(string txt) =>
             Regex.Replace(txt, WatchdogLogLevelPattern, WatchdogLogLevelReplacement);
 
+        public static bool WatchdogIsSet(string txt) => Regex.IsMatch(txt, @"-r\s+-l\s+0\s+-p");
+
         // Task 10
         public static string TelemetryEndpoint(string txt) =>
             Regex.Replace(txt, @"prod\.otel\.kaizen\.nvidia\.com", "0.0.0.0", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+        public static bool EndpointIsSet(string txt) => Regex.IsMatch(txt, @"\b0\.0\.0\.0\b");
     }
 }

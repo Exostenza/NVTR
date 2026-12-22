@@ -83,6 +83,18 @@ public sealed class EngineRegistryTests : IDisposable
         Assert.True(Exists(Local));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Task6_says_so_when_nvtopps_should_run_but_is_still_stopped_from_before(bool stopped)
+    {
+        if (stopped) Set(Local + @"\_NvTopps", "DisableLoad", 1, RegistryValueKind.DWord);
+
+        NewEngine().RunTask6DriverTelemetryPlugins(Log);
+
+        Assert.Equal(stopped, _log.Any(l => l.Contains("_NvTopps is still stopped", StringComparison.Ordinal)));
+    }
+
     [Fact]
     public void Second_run_says_already_set_and_records_nothing()
     {

@@ -80,4 +80,12 @@ public sealed class StartupDiagnosticsTests : IDisposable
 
         Assert.Equal(AppInfo.AppVersion, "v" + info.Split('+')[0]);
     }
+
+    [Fact]
+    public void User_guide_shows_the_real_version_and_every_bold_line_is_in_it()
+    {
+        string[] lines = UserGuideWindow.UserGuideText.Split('\n').Select(l => l.Trim()).ToArray();
+        Assert.Contains(AppInfo.AppVersion, lines[0]);
+        Assert.All(UserGuideWindow.BoldLines, b => Assert.Contains(b, lines));
+    }
 }

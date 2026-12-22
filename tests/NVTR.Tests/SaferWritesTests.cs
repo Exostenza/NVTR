@@ -64,8 +64,9 @@ public sealed class SaferWritesTests : IDisposable
         {
             using (LockLedger())
             {
-                Assert.ThrowsAny<Exception>(() =>
-                    NewEngine(hive).Writer.SetTrackedRegistryValue("Key", "Value", 1, RegistryValueKind.DWord, Log));
+                var writer = NewEngine(hive).Writer;
+                Assert.False(writer.SetTrackedRegistryValue("Key", "Value", 1, RegistryValueKind.DWord, Log));
+                Assert.Equal(1, writer.Counts.Failed);
             }
             Assert.Equal(0, hive.SubKeyCount);
         }
@@ -84,8 +85,10 @@ public sealed class SaferWritesTests : IDisposable
         using var readOnly = Registry.CurrentUser.OpenSubKey(path, writable: false)!;
         try
         {
-            Assert.ThrowsAny<Exception>(() =>
-                NewEngine(readOnly).Writer.SetTrackedRegistryValue("Key", "Value", 1, RegistryValueKind.DWord, Log));
+            var writer = NewEngine(readOnly).Writer;
+            Assert.False(writer.SetTrackedRegistryValue("Key", "Value", 1, RegistryValueKind.DWord, Log));
+            Assert.Equal(1, writer.Counts.Failed);
+            Assert.Contains(_log, l => l.StartsWith("Error: [ERROR] Couldn't set HKLM", StringComparison.Ordinal));
             Assert.Empty(_ledger.Load().Changes);
         }
         finally
@@ -113,13 +116,13 @@ public sealed class SaferWritesTests : IDisposable
     {
         string conf = _tmp.WriteFile(@"nvidia\a.conf", Conf);
 
-        bool changed = NewEngine().Writer.UpdateTextFileIfChanged(conf, txt =>
+        var result = NewEngine().Writer.EditTextFile(conf, txt =>
         {
             File.WriteAllText(conf, "from NVIDIA");
             return TextEdits.Conf(txt);
-        }, Log);
+        }, TextEdits.ConfIsSet, Log);
 
-        Assert.False(changed);
+        Assert.Equal(EditResult.Failed, result);
         Assert.Equal("from NVIDIA", File.ReadAllText(conf));
         Assert.Empty(_ledger.Load().Changes);
     }
