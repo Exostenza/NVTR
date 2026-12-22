@@ -138,6 +138,9 @@ namespace NvidiaTelemetryReducer
                 }
             }
 
+            // Also before anything gets touched: if the ledger can't be used, none of this run could be undone.
+            Ledger.Load();
+
             var roots = GetActiveRoots();
 
             log($"Session started — {AppInfo.AppName} {AppInfo.AppVersion} (Scope: {options.Scope}, Task #6 Mode: {options.PluginMode}, _NvTopps: {(options.StopNvTopps ? "stopped" : "kept running")})", LogSeverity.Header);
@@ -218,12 +221,17 @@ namespace NvidiaTelemetryReducer
             return roots.ToList();
         }
 
-        private bool IsLiveSystemPath(string filePath)
+        private bool IsLiveSystemPath(string filePath) => IsLiveSystemPath(filePath, _activeScope, _activePreInstallPath);
+
+        internal static bool IsLiveSystemPath(string filePath, TargetScope scope, string preInstallPath)
         {
+            // The UI passes whatever is still in the pre-install box, even when this run doesn't use it.
+            if (scope == TargetScope.AfterInstallOnly) return true;
+
             string full = Path.GetFullPath(filePath);
-            if (!string.IsNullOrWhiteSpace(_activePreInstallPath) && Directory.Exists(_activePreInstallPath))
+            if (!string.IsNullOrWhiteSpace(preInstallPath) && Directory.Exists(preInstallPath))
             {
-                string preFull = Path.GetFullPath(_activePreInstallPath).TrimEnd('\\') + "\\";
+                string preFull = Path.GetFullPath(preInstallPath).TrimEnd('\\') + "\\";
                 if (full.StartsWith(preFull, StringComparison.OrdinalIgnoreCase))
                 {
                     return false;
@@ -256,6 +264,8 @@ namespace NvidiaTelemetryReducer
             }
             return summary;
         }
+
+        public HistoryReport CheckHistory() => _undo.CheckEntries();
 
         internal UndoSummary UndoEntries(Action<string, LogSeverity> log) => _undo.UndoEntries(log);
 

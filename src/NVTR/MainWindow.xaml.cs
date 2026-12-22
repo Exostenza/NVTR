@@ -38,6 +38,8 @@ namespace NvidiaTelemetryReducer
         private bool _settingsDirty;
         private readonly bool _initialized;
         private bool _ledgerWarningShown;
+        private readonly bool _checkOldHistory;
+        private readonly string? _lastVersion;
 
         // Set by App when the startup diagnostics found changes.json damaged and parked it.
         internal string? StartupLedgerSetAside { get; set; }
@@ -89,6 +91,9 @@ namespace NvidiaTelemetryReducer
 
             // Load persisted settings before wiring up change handlers
             var saved = SettingsStore.LoadSettings(out bool existedOnDisk, out string? loadWarning);
+            _lastVersion = existedOnDisk ? saved.LastAppVersion : null;
+            // Settings that couldn't be read don't say which version it was, and saving now would replace them.
+            _checkOldHistory = string.IsNullOrWhiteSpace(loadWarning) && CleanStart.ShouldCheck(_lastVersion, AppInfo.AppVersion);
             _engine.ApplyTaskStates(saved.TaskEnabledStates);
             _scope = saved.Scope;
             _pluginMode = saved.PluginMode;
@@ -162,8 +167,13 @@ namespace NvidiaTelemetryReducer
 
             // The startup diagnostics normally park it first; the engine's own load is the fallback.
             string? aside = StartupLedgerSetAside;
-            string? message = null;
-            if (aside != null)
+            string? message = NewerLedgerMessage();
+            string title = message == null ? "Undo history set aside" : "Newer NVTR needed";
+            if (message != null)
+            {
+                // Already in the log, the startup diagnostics put it there.
+            }
+            else if (aside != null)
             {
                 message = StartupDiagnostics.FormatLedgerSetAsideWarning(aside, DataPaths.BackupRoot);
             }
@@ -172,10 +182,75 @@ namespace NvidiaTelemetryReducer
                 message = StartupDiagnostics.FormatLedgerSetAsideWarning(late, DataPaths.BackupRoot);
                 AppendLog("[WARN] " + message, LogSeverity.Warning);
             }
-            if (message == null) return;
+            if (message == null)
+            {
+                if (_checkOldHistory) _ = Dispatcher.BeginInvoke(OfferCleanStart);
+                return;
+            }
 
-            Dispatcher.BeginInvoke(() => MessageBox.Show(this, message, "Undo history set aside",
+            Dispatcher.BeginInvoke(() => MessageBox.Show(this, message, title,
                 MessageBoxButton.OK, MessageBoxImage.Warning));
+        }
+
+        private async void OfferCleanStart()
+        {
+            if (_isBusy) return;
+            try
+            {
+                SetBusy(true, "Checking changes from the older version...");
+                HistoryReport report;
+                try
+                {
+                    report = await Task.Run(_engine.CheckHistory);
+                }
+                finally
+                {
+                    SetBusy(false, "Ready.");
+                }
+
+                foreach (var item in report.Items.Where(i => i.State == HistoryState.Problem))
+                {
+                    AppendLog($"[WARN] #{item.Entry.Sequence} can't be undone: {item.Why} ('{item.Target}').", LogSeverity.Warning);
+                }
+
+                // Saves the new version number, so this only comes up once whatever the answer is.
+                SaveSettings();
+
+                if (CleanStart.Question(report) is { } question)
+                {
+                    var answer = MessageBox.Show(this, question, "Start clean?", MessageBoxButton.YesNo, MessageBoxImage.Question);
+                    if (answer == MessageBoxResult.Yes && await ReadyToUndoAsync())
+                    {
+                        await RunUndoAsync("\n\nNow pick your tasks and apply them again.");
+                    }
+                }
+                else if (CleanStart.UntrackedNote(_lastVersion, report) is { } note)
+                {
+                    MessageBox.Show(this, note, "Updated from an older NVTR", MessageBoxButton.OK, MessageBoxImage.Information);
+                }
+            }
+            catch (Exception ex)
+            {
+                AppendLog($"[WARN] Couldn't check the changes from the older version: {ex.Message}", LogSeverity.Warning);
+                LogFile.TryAppendCrashLog("OfferCleanStart", ex);
+            }
+        }
+
+        private string? NewerLedgerMessage()
+        {
+            try
+            {
+                _engine.Ledger.Load();
+            }
+            catch (NewerLedgerException ex)
+            {
+                return ex.Message;
+            }
+            catch
+            {
+                // Anything else shows up where the ledger actually gets used.
+            }
+            return null;
         }
 
         protected override void OnSourceInitialized(EventArgs e)
@@ -700,6 +775,14 @@ namespace NvidiaTelemetryReducer
                 return;
             }
 
+            // Checked here so nobody answers all the other questions first. Execute checks it again.
+            if (NewerLedgerMessage() is { } newer)
+            {
+                AppendLog("[ERROR] Not running: " + newer, LogSeverity.Error);
+                MessageBox.Show(this, newer, "Newer NVTR needed", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+
             string prePath = PreInstallPathBox.Text.Trim().Trim('"');
             if (_scope == TargetScope.PreInstallOnly && (string.IsNullOrWhiteSpace(prePath) || !Directory.Exists(prePath)))
             {
@@ -849,20 +932,7 @@ namespace NvidiaTelemetryReducer
             if (_isBusy) return;
 
             int pending = _engine.Ledger.Counts().Pending;
-            if (pending == 0) return;
-
-            if (!Elevation.IsAdmin())
-            {
-                MessageBox.Show(this,
-                    "Undo changes NVIDIA files and registry values, so it needs admin rights. Run NVTR as administrator and try again.",
-                    "Admin rights needed", MessageBoxButton.OK, MessageBoxImage.Warning);
-                return;
-            }
-
-            if (!await WaitForNvidiaAppsClosedAsync())
-            {
-                return;
-            }
+            if (pending == 0 || !await ReadyToUndoAsync()) return;
 
             var confirm = MessageBox.Show(this,
                 $"Undo {pending} tracked change(s)?\n\n" +
@@ -873,6 +943,23 @@ namespace NvidiaTelemetryReducer
                 MessageBoxImage.Warning);
             if (confirm != MessageBoxResult.Yes) return;
 
+            await RunUndoAsync();
+        }
+
+        private async Task<bool> ReadyToUndoAsync()
+        {
+            if (!Elevation.IsAdmin())
+            {
+                MessageBox.Show(this,
+                    "Undo changes NVIDIA files and registry values, so it needs admin rights. Run NVTR as administrator and try again.",
+                    "Admin rights needed", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return false;
+            }
+            return await WaitForNvidiaAppsClosedAsync();
+        }
+
+        private async Task RunUndoAsync(string whatNext = "")
+        {
             LogNav.IsChecked = true;
             SetBusy(true, "Undoing tracked changes...");
 
@@ -884,7 +971,7 @@ namespace NvidiaTelemetryReducer
             catch (Exception ex)
             {
                 AppendLog($"[ERROR] Undo failed: {ex.Message}", LogSeverity.Error);
-                LogFile.TryAppendCrashLog("UndoAllButton_Click", ex);
+                LogFile.TryAppendCrashLog("RunUndoAsync", ex);
                 MessageBox.Show(this, ErrorText(ex), "Undo Error", MessageBoxButton.OK, MessageBoxImage.Error);
             }
             finally
@@ -901,7 +988,7 @@ namespace NvidiaTelemetryReducer
             {
                 result += "\n\nThe Activity Log has the details for each one.";
             }
-            MessageBox.Show(this, result, "Undo Finished", MessageBoxButton.OK,
+            MessageBox.Show(this, result + whatNext, "Undo Finished", MessageBoxButton.OK,
                 summary.Failed > 0 ? MessageBoxImage.Warning : MessageBoxImage.Information);
 
             if (summary.LiveSystemModified && !summary.ServicesRestarted)

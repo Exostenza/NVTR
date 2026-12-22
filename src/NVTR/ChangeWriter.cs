@@ -48,7 +48,7 @@ namespace NvidiaTelemetryReducer
 
         public void BeginRun() => LiveSystemModified = false;
 
-        private string BackupFile(string filePath, string originalSha256)
+        private string BackupFile(string filePath, byte[] original, string originalSha256)
         {
             string fullPath = Path.GetFullPath(filePath);
             string relativeHierarchy;
@@ -82,7 +82,7 @@ namespace NvidiaTelemetryReducer
                 candidate = $"{dest}.{n}";
             }
 
-            File.Copy(fullPath, candidate, overwrite: false);
+            FileWrites.Create(candidate, original);
             return candidate;
         }
 
@@ -118,113 +118,49 @@ namespace NvidiaTelemetryReducer
             proc?.WaitForExit(5000);
         }
 
-        private static string ReadTextPreservingEncoding(string path, out Encoding encoding)
+        internal static string DecodeText(byte[] bytes, out Encoding encoding)
         {
-            byte[] bytes = File.ReadAllBytes(path);
-            if (bytes.Length >= 2 && bytes[0] == 0xFF && bytes[1] == 0xFE)
-            {
-                encoding = new UnicodeEncoding(bigEndian: false, byteOrderMark: true);
-                return encoding.GetString(bytes, 2, bytes.Length - 2);
-            }
-            if (bytes.Length >= 2 && bytes[0] == 0xFE && bytes[1] == 0xFF)
-            {
-                encoding = new UnicodeEncoding(bigEndian: true, byteOrderMark: true);
-                return encoding.GetString(bytes, 2, bytes.Length - 2);
-            }
-            if (bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF)
-            {
-                encoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: true);
-                return encoding.GetString(bytes, 3, bytes.Length - 3);
-            }
+            encoding = DetectEncoding(bytes);
+            int bom = encoding.GetPreamble().Length;
+            string text = encoding.GetString(bytes, bom, bytes.Length - bom);
 
-            encoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
-            return encoding.GetString(bytes);
+            // Not really that encoding (an old ANSI file, say): saving it back would lose the bytes that didn't fit.
+            // Latin1 keeps every byte as it is, and everything we look for is plain ASCII anyway.
+            if (!EncodeText(text, encoding).AsSpan().SequenceEqual(bytes))
+            {
+                encoding = Encoding.Latin1;
+                text = encoding.GetString(bytes);
+            }
+            return text;
         }
+
+        private static Encoding DetectEncoding(byte[] bytes)
+        {
+            if (StartsWith(bytes, [0xFF, 0xFE])) return new UnicodeEncoding(bigEndian: false, byteOrderMark: true);
+            if (StartsWith(bytes, [0xFE, 0xFF])) return new UnicodeEncoding(bigEndian: true, byteOrderMark: true);
+            return new UTF8Encoding(encoderShouldEmitUTF8Identifier: StartsWith(bytes, [0xEF, 0xBB, 0xBF]));
+        }
+
+        private static bool StartsWith(byte[] bytes, ReadOnlySpan<byte> bom) => bytes.AsSpan().StartsWith(bom);
+
+        private static byte[] EncodeText(string text, Encoding encoding) =>
+            [.. encoding.GetPreamble(), .. encoding.GetBytes(text)];
 
         public bool UpdateTextFileIfChanged(string path, Func<string, string> transform, Action<string, LogSeverity> log)
         {
             try
             {
-                string raw = ReadTextPreservingEncoding(path, out Encoding detectedEncoding);
+                byte[] original = File.ReadAllBytes(path);
+                string raw = DecodeText(original, out Encoding encoding);
                 string updated = transform(raw);
-                if (!string.Equals(raw, updated, StringComparison.Ordinal))
-                {
-                    var origAttrs = File.GetAttributes(path);
-                    string origHash = Hashing.Sha256File(path);
-                    string backupPath = BackupFile(path, origHash);
+                if (string.Equals(raw, updated, StringComparison.Ordinal)) return false;
 
-                    bool written = false;
-                    try
-                    {
-                        if (_isDriverStorePath(path) && _isAdmin())
-                        {
-                            // Only the write itself runs as TrustedInstaller. Anything we create in here
-                            // (backups, the ledger) would end up owned by TI and we couldn't replace it later.
-                            using (var ti = _enterTrustedInstaller(log))
-                            {
-                                if (!ti.IsActive)
-                                {
-                                    log($"[WARN] Writing '{path}' without TrustedInstaller rights may fail with Access Denied.", LogSeverity.Warning);
-                                }
-                                File.WriteAllText(path, updated, detectedEncoding);
-                                written = true;
-                            }
-                        }
-                        else
-                        {
-                            File.WriteAllText(path, updated, detectedEncoding);
-                            written = true;
-                        }
-                    }
-                    catch (TrustedInstallerRevertException) when (written)
-                    {
-                        // The write landed and then the revert failed: the run stops, but the change has to be tracked.
-                        TryRecordFileChange(ChangeKind.FileModified, path, backupPath, origHash, origAttrs, log);
-                        throw;
-                    }
-
-                    RecordFileChange(ChangeKind.FileModified, path, backupPath, origHash, origAttrs);
-                    return true;
-                }
+                return ChangeFile(ChangeKind.FileModified, path, original, EncodeText(updated, encoding), log);
             }
             catch (Exception ex) when (ex is not TrustedInstallerRevertException)
             {
                 log($"[WARN] Could not process '{path}': {ex.Message}", LogSeverity.Warning);
-            }
-            return false;
-        }
-
-        private void RecordFileChange(ChangeKind kind, string path, string backupPath, string origHash, FileAttributes origAttrs)
-        {
-            bool isLive = _isLiveSystemPath(path);
-            if (isLive)
-            {
-                LiveSystemModified = true;
-            }
-
-            RecordChange(new TrackedChange
-            {
-                Kind = kind,
-                IsLiveSystem = isLive,
-                TargetPath = Path.GetFullPath(path),
-                BackupPath = backupPath,
-                OriginalSha256 = origHash,
-                AfterSha256 = kind == ChangeKind.FileModified ? Hashing.Sha256File(path) : null,
-                OriginalAttributes = origAttrs
-            });
-        }
-
-        // For the path where an exception is already on its way out: a failed ledger write mustn't hide it.
-        private void TryRecordFileChange(ChangeKind kind, string path, string backupPath, string origHash,
-            FileAttributes origAttrs, Action<string, LogSeverity> log)
-        {
-            try
-            {
-                RecordFileChange(kind, path, backupPath, origHash, origAttrs);
-            }
-            catch (Exception ex)
-            {
-                log($"[ERROR] '{path}' was changed but the ledger entry couldn't be written: {ex.Message}", LogSeverity.Error);
+                return false;
             }
         }
 
@@ -232,44 +168,116 @@ namespace NvidiaTelemetryReducer
         {
             try
             {
-                var origAttrs = File.GetAttributes(path);
-                string origHash = Hashing.Sha256File(path);
-                string backupPath = BackupFile(path, origHash);
-
-                bool deleted = false;
-                try
-                {
-                    if (_isDriverStorePath(path) && _isAdmin())
-                    {
-                        using (var ti = _enterTrustedInstaller(log))
-                        {
-                            if (!ti.IsActive)
-                            {
-                                log($"[WARN] Deleting '{path}' without TrustedInstaller rights may fail with Access Denied.", LogSeverity.Warning);
-                            }
-                            File.Delete(path);
-                            deleted = true;
-                        }
-                    }
-                    else
-                    {
-                        File.Delete(path);
-                        deleted = true;
-                    }
-                }
-                catch (TrustedInstallerRevertException) when (deleted)
-                {
-                    TryRecordFileChange(ChangeKind.FileDeleted, path, backupPath, origHash, origAttrs, log);
-                    throw;
-                }
-
-                RecordFileChange(ChangeKind.FileDeleted, path, backupPath, origHash, origAttrs);
-                return true;
+                return ChangeFile(ChangeKind.FileDeleted, path, File.ReadAllBytes(path), null, log);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 log($"[WARN] File locked or access denied: {path} ({ex.Message})", LogSeverity.Warning);
                 return false;
+            }
+        }
+
+        // Backup, then the ledger entry, then the change. In that order a crash at any point leaves something undo
+        // understands: an entry whose change never happened just counts as already original.
+        // updated == null deletes the file.
+        private bool ChangeFile(ChangeKind kind, string path, byte[] original, byte[]? updated, Action<string, LogSeverity> log)
+        {
+            var attrs = File.GetAttributes(path);
+            string originalHash = Hashing.Sha256Bytes(original);
+            string backupPath = BackupFile(path, original, originalHash);
+
+            if (!SameHash(Hashing.Sha256File(path), originalHash))
+            {
+                log($"[WARN] '{path}' changed while NVTR was working on it, so it was left as it was.", LogSeverity.Warning);
+                return false;
+            }
+
+            var entry = new TrackedChange
+            {
+                Kind = kind,
+                IsLiveSystem = _isLiveSystemPath(path),
+                TargetPath = Path.GetFullPath(path),
+                BackupPath = backupPath,
+                OriginalSha256 = originalHash,
+                AfterSha256 = updated == null ? null : Hashing.Sha256Bytes(updated),
+                OriginalAttributes = attrs
+            };
+            try
+            {
+                RecordChange(entry);
+            }
+            catch (Exception ex)
+            {
+                log($"[ERROR] Couldn't save the undo record for '{path}', so it was left as it was: {ex.Message}", LogSeverity.Error);
+                return false;
+            }
+
+            bool done = false;
+            try
+            {
+                if (_isDriverStorePath(path) && _isAdmin())
+                {
+                    // Only the change itself runs as TrustedInstaller. Anything we create in here
+                    // (backups, the ledger) would end up owned by TI and we couldn't replace it later.
+                    using (var ti = _enterTrustedInstaller(log))
+                    {
+                        if (!ti.IsActive)
+                        {
+                            log($"[WARN] {(updated == null ? "Deleting" : "Writing")} '{path}' without TrustedInstaller rights may fail with Access Denied.", LogSeverity.Warning);
+                        }
+                        WriteOrDelete(path, original, updated);
+                        done = true;
+                    }
+                }
+                else
+                {
+                    WriteOrDelete(path, original, updated);
+                    done = true;
+                }
+            }
+            catch (Exception ex) when (!done && ex is not TrustedInstallerRevertException)
+            {
+                DropEntryIfUntouched(entry, log);
+                throw;
+            }
+            finally
+            {
+                if (done && entry.IsLiveSystem) LiveSystemModified = true;
+            }
+
+            if (updated != null && !SameHash(Hashing.Sha256File(path), entry.AfterSha256))
+            {
+                log($"[ERROR] '{path}' doesn't have what NVTR just wrote, something else changed it.", LogSeverity.Error);
+                return false;
+            }
+            return true;
+        }
+
+        private static void WriteOrDelete(string path, byte[] original, byte[]? updated)
+        {
+            if (updated == null) File.Delete(path);
+            else FileWrites.Overwrite(path, updated, original);
+        }
+
+        private static bool SameHash(string a, string? b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+
+        // The change failed. If the file is still the original there's nothing to undo. If it isn't, the entry stays:
+        // it says where the backup is.
+        private void DropEntryIfUntouched(TrackedChange entry, Action<string, LogSeverity> log)
+        {
+            try
+            {
+                if (SameHash(Hashing.Sha256File(entry.TargetPath!), entry.OriginalSha256))
+                {
+                    _ledger.Discard(entry.Sequence);
+                    return;
+                }
+                log($"[ERROR] '{entry.TargetPath}' may be half written. The original is in {entry.BackupPath}.", LogSeverity.Error);
+            }
+            catch (Exception ex)
+            {
+                // Harmless: undo looks at the file again before doing anything.
+                log($"[WARN] Couldn't check '{entry.TargetPath}' after the failure: {ex.Message}", LogSeverity.Warning);
             }
         }
 
@@ -312,18 +320,8 @@ namespace NvidiaTelemetryReducer
                 BackupRegistryKey(subKeyPath);
             }
 
-            using (var writeKey = _hive.CreateSubKey(subKeyPath, writable: true))
-            {
-                if (writeKey == null)
-                {
-                    log($"[WARN] Could not open or create HKLM\\{subKeyPath}.", LogSeverity.Warning);
-                    return false;
-                }
-                writeKey.SetValue(valueName, newValue, newKind);
-            }
-            LiveSystemModified = true;
-
-            RecordChange(new TrackedChange
+            // Entry first, same as files. If it can't be saved this throws and the run stops with nothing changed here.
+            var entry = new TrackedChange
             {
                 Kind = ChangeKind.RegistryValueSet,
                 IsLiveSystem = true,
@@ -335,7 +333,28 @@ namespace NvidiaTelemetryReducer
                 PreviousValueData = prevData,
                 NewValueKind = newKind.ToString(),
                 NewValueData = newData
-            });
+            };
+            RecordChange(entry);
+
+            try
+            {
+                using var writeKey = _hive.CreateSubKey(subKeyPath, writable: true);
+                if (writeKey == null)
+                {
+                    _ledger.Discard(entry.Sequence);
+                    log($"[WARN] Could not open or create HKLM\\{subKeyPath}.", LogSeverity.Warning);
+                    return false;
+                }
+                writeKey.SetValue(valueName, newValue, newKind);
+            }
+            catch
+            {
+                // If the key got made before it failed, the entry stays so undo can clean it up.
+                using var now = _hive.OpenSubKey(subKeyPath);
+                if (!keyCreated || now == null) _ledger.Discard(entry.Sequence);
+                throw;
+            }
+            LiveSystemModified = true;
 
             log($"[REG] HKLM\\{subKeyPath}\\{valueName}: {(valueExisted ? $"({prevKind}) {prevData}" : "<absent>")} -> ({newKind}) {newData}", LogSeverity.Success);
             return true;

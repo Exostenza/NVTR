@@ -80,14 +80,14 @@ public sealed class EngineWriteTests : IDisposable
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public void DriverStore_backup_is_made_before_the_TI_scope_and_the_ledger_after_it(bool delete)
+    public void DriverStore_backup_and_ledger_entry_are_made_before_the_TI_scope(bool delete)
     {
         string file = _tmp.WriteFile(@"DriverStore\FileRepository\nv_x\a.conf", "{ \"LogLevel\": 4 }");
 
         if (delete) NewEngine().Writer.TryDeleteFile(file, Log);
         else NewEngine().RunTask1Conf(new List<string> { Store }, Log);
 
-        Assert.Equal(new[] { "enter: backup True, ledger 0", "exit: backup True, ledger 0" }, _events);
+        Assert.Equal(new[] { "enter: backup True, ledger 1", "exit: backup True, ledger 1" }, _events);
         Assert.Single(_ledger.Load().Changes);
     }
 
