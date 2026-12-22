@@ -160,7 +160,7 @@ and avoid editing .INF files unless you plan to re-sign NV_DISP.CAT.
 
         public UserGuideWindow()
         {
-            Title = $"User Guide — {TelemetryEngine.AppName} {TelemetryEngine.AppVersion}";
+            Title = $"User Guide — {AppInfo.AppName} {AppInfo.AppVersion}";
             Width = 780;
             Height = 640;
             MinWidth = 560;
@@ -192,7 +192,7 @@ and avoid editing .INF files unless you plan to re-sign NV_DISP.CAT.
             });
             headerStack.Children.Add(new TextBlock
             {
-                Text = $"{TelemetryEngine.AppName} {TelemetryEngine.AppVersion}",
+                Text = $"{AppInfo.AppName} {AppInfo.AppVersion}",
                 FontSize = 17,
                 FontWeight = FontWeights.SemiBold,
                 Foreground = (Brush)FindResource("TextPrimary"),
@@ -270,7 +270,7 @@ and avoid editing .INF files unless you plan to re-sign NV_DISP.CAT.
                 {
                     Title = "Save User Guide",
                     Filter = "Text Files (*.txt)|*.txt|All Files (*.*)|*.*",
-                    FileName = $"NVTR_USER_GUIDE_{TelemetryEngine.AppVersion}.txt"
+                    FileName = $"NVTR_USER_GUIDE_{AppInfo.AppVersion}.txt"
                 };
                 if (dlg.ShowDialog(this) == true)
                 {

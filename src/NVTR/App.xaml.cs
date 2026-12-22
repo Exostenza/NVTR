@@ -35,7 +35,7 @@ namespace NvidiaTelemetryReducer
             AppDomain.CurrentDomain.UnhandledException += OnCurrentDomainUnhandledException;
             TaskScheduler.UnobservedTaskException += OnUnobservedTaskException;
 
-            string? ledgerSetAside = TelemetryEngine.LogSessionStartupDiagnostics();
+            string? ledgerSetAside = StartupDiagnostics.LogSessionStartupDiagnostics();
 
             string? initialPath = (e.Args.Length > 0 && Directory.Exists(e.Args[0]))
                 ? Path.GetFullPath(e.Args[0])
@@ -47,10 +47,10 @@ namespace NvidiaTelemetryReducer
 
         private void OnDispatcherUnhandledException(object sender, DispatcherUnhandledExceptionEventArgs e)
         {
-            TelemetryEngine.TryAppendCrashLog("DispatcherUnhandledException", e.Exception);
+            LogFile.TryAppendCrashLog("DispatcherUnhandledException", e.Exception);
             MessageBox.Show(
-                $"An unexpected UI error occurred and was logged to:\n{TelemetryEngine.GetDefaultLogFilePath()}\n\n{e.Exception.Message}",
-                $"{TelemetryEngine.AppName} {TelemetryEngine.AppVersion} — Unexpected Error",
+                $"An unexpected UI error occurred and was logged to:\n{LogFile.GetDefaultLogFilePath()}\n\n{e.Exception.Message}",
+                $"{AppInfo.AppName} {AppInfo.AppVersion} — Unexpected Error",
                 MessageBoxButton.OK,
                 MessageBoxImage.Error);
             e.Handled = true;
@@ -60,17 +60,17 @@ namespace NvidiaTelemetryReducer
         {
             if (e.ExceptionObject is Exception ex)
             {
-                TelemetryEngine.TryAppendCrashLog($"AppDomain.UnhandledException (IsTerminating={e.IsTerminating})", ex);
+                LogFile.TryAppendCrashLog($"AppDomain.UnhandledException (IsTerminating={e.IsTerminating})", ex);
             }
             else
             {
-                TelemetryEngine.TryAppendRawLogLine($"[ERROR] AppDomain.UnhandledException (IsTerminating={e.IsTerminating}): {e.ExceptionObject}");
+                LogFile.TryAppendRawLogLine($"[ERROR] AppDomain.UnhandledException (IsTerminating={e.IsTerminating}): {e.ExceptionObject}");
             }
         }
 
         private static void OnUnobservedTaskException(object? sender, UnobservedTaskExceptionEventArgs e)
         {
-            TelemetryEngine.TryAppendCrashLog("TaskScheduler.UnobservedTaskException", e.Exception);
+            LogFile.TryAppendCrashLog("TaskScheduler.UnobservedTaskException", e.Exception);
             e.SetObserved();
         }
     }

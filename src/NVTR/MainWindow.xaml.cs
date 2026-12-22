@@ -88,7 +88,7 @@ namespace NvidiaTelemetryReducer
             };
 
             // Load persisted settings before wiring up change handlers
-            var saved = TelemetryEngine.LoadSettings(out bool existedOnDisk, out string? loadWarning);
+            var saved = SettingsStore.LoadSettings(out bool existedOnDisk, out string? loadWarning);
             _engine.ApplyTaskStates(saved.TaskEnabledStates);
             _scope = saved.Scope;
             _pluginMode = saved.PluginMode;
@@ -110,8 +110,8 @@ namespace NvidiaTelemetryReducer
 
             ConfigureAdminBadge();
             BackupPathDetailText.Text = _engine.SessionBackup;
-            SettingsPathDetailText.Text = $"Settings: {TelemetryEngine.GetSettingsFilePath()}";
-            LogPathDetailText.Text = $"Log file: {TelemetryEngine.GetDefaultLogFilePath()}";
+            SettingsPathDetailText.Text = $"Settings: {SettingsStore.GetSettingsFilePath()}";
+            LogPathDetailText.Text = $"Log file: {LogFile.GetDefaultLogFilePath()}";
             FooterBackupPath.Text = _engine.SessionBackup;
 
             UpdateTask6ModePanelState();
@@ -125,11 +125,11 @@ namespace NvidiaTelemetryReducer
             }
             else if (existedOnDisk)
             {
-                AppendLog($"Loaded saved settings from {TelemetryEngine.GetSettingsFilePath()} (Scope: {_scope}, Task #6 Mode: {_pluginMode}).", LogSeverity.Info);
+                AppendLog($"Loaded saved settings from {SettingsStore.GetSettingsFilePath()} (Scope: {_scope}, Task #6 Mode: {_pluginMode}).", LogSeverity.Info);
             }
             else
             {
-                AppendLog($"Initialized default settings ({TelemetryEngine.AppVersion}; Task #6 Default: ON, DisableLoadOnly).", LogSeverity.Info);
+                AppendLog($"Initialized default settings ({AppInfo.AppVersion}; Task #6 Default: ON, DisableLoadOnly).", LogSeverity.Info);
             }
 
             MigrateLegacyBackups();
@@ -165,11 +165,11 @@ namespace NvidiaTelemetryReducer
             string? message = null;
             if (aside != null)
             {
-                message = TelemetryEngine.FormatLedgerSetAsideWarning(aside, DataPaths.BackupRoot);
+                message = StartupDiagnostics.FormatLedgerSetAsideWarning(aside, DataPaths.BackupRoot);
             }
             else if (_engine.Ledger.LastSetAside is { } late)
             {
-                message = TelemetryEngine.FormatLedgerSetAsideWarning(late, DataPaths.BackupRoot);
+                message = StartupDiagnostics.FormatLedgerSetAsideWarning(late, DataPaths.BackupRoot);
                 AppendLog("[WARN] " + message, LogSeverity.Warning);
             }
             if (message == null) return;
@@ -229,7 +229,7 @@ namespace NvidiaTelemetryReducer
                 TaskEnabledStates = _engine.SnapshotTaskStates()
             };
 
-            if (TelemetryEngine.SaveSettings(settings, out string? error))
+            if (SettingsStore.SaveSettings(settings, out string? error))
             {
                 _settingsDirty = false;
             }
@@ -263,7 +263,7 @@ namespace NvidiaTelemetryReducer
 
         private void ConfigureAdminBadge()
         {
-            if (TelemetryEngine.IsAdmin())
+            if (Elevation.IsAdmin())
             {
                 AdminBadgeText.Text = "ADMIN PRIVILEGES: YES";
                 AdminBadgeText.Foreground = (Brush)FindResource("NvGreen");
@@ -606,7 +606,7 @@ namespace NvidiaTelemetryReducer
 
         private void AppendLog(string message, LogSeverity severity)
         {
-            TelemetryEngine.TryAppendRawLogLine(message);
+            LogFile.TryAppendRawLogLine(message);
 
             Dispatcher.BeginInvoke(() =>
             {
@@ -662,7 +662,7 @@ namespace NvidiaTelemetryReducer
             SaveSettings();
             BasicLastActionText.Text = $"Saved and applied at {DateTime.Now.ToString("HH:mm:ss", CultureInfo.CurrentCulture)}.";
 
-            if (!TelemetryEngine.IsAdmin())
+            if (!Elevation.IsAdmin())
             {
                 MessageBox.Show(this,
                     "Your settings are saved, but applying them needs admin rights. Run NVTR as administrator and click Enable Basic Settings again.",
@@ -726,7 +726,7 @@ namespace NvidiaTelemetryReducer
             bool needsAdmin = selected.Any(t =>
                 t.RequiresAdmin && (_scope != TargetScope.PreInstallOnly || t.IsPostInstallOnly));
 
-            if (needsAdmin && !TelemetryEngine.IsAdmin())
+            if (needsAdmin && !Elevation.IsAdmin())
             {
                 MessageBox.Show(this,
                     "Some of the selected tasks need admin rights. Run NVTR as administrator, or turn off the post-install and registry tasks.",
@@ -785,7 +785,7 @@ namespace NvidiaTelemetryReducer
             catch (Exception ex)
             {
                 AppendLog($"[ERROR] Unhandled failure: {ex.Message}", LogSeverity.Error);
-                TelemetryEngine.TryAppendCrashLog($"ExecuteSelectedTasksAsync ({sourceLabel})", ex);
+                LogFile.TryAppendCrashLog($"ExecuteSelectedTasksAsync ({sourceLabel})", ex);
                 MessageBox.Show(this, ErrorText(ex), "Execution Error", MessageBoxButton.OK, MessageBoxImage.Error);
             }
             finally
@@ -803,7 +803,7 @@ namespace NvidiaTelemetryReducer
         // Asks until they're closed or the user gives up. We don't kill them: the user might have unsaved stuff open.
         private async Task<bool> WaitForNvidiaAppsClosedAsync()
         {
-            var open = TelemetryEngine.FindOpenNvidiaApps();
+            var open = NvidiaApps.FindOpenNvidiaApps();
             while (true)
             {
                 if (open.Count == 0) return true;
@@ -824,7 +824,7 @@ namespace NvidiaTelemetryReducer
 
                 // Busy while waiting, so a second click can't start another run meanwhile.
                 SetBusy(true, "Waiting for NVIDIA apps to close...");
-                try { open = await TelemetryEngine.WaitForNvidiaAppsToClose(TimeSpan.FromSeconds(5)); }
+                try { open = await NvidiaApps.WaitForNvidiaAppsToClose(TimeSpan.FromSeconds(5)); }
                 finally { SetBusy(false, "Ready."); }
             }
         }
@@ -851,7 +851,7 @@ namespace NvidiaTelemetryReducer
             int pending = _engine.Ledger.Counts().Pending;
             if (pending == 0) return;
 
-            if (!TelemetryEngine.IsAdmin())
+            if (!Elevation.IsAdmin())
             {
                 MessageBox.Show(this,
                     "Undo changes NVIDIA files and registry values, so it needs admin rights. Run NVTR as administrator and try again.",
@@ -884,7 +884,7 @@ namespace NvidiaTelemetryReducer
             catch (Exception ex)
             {
                 AppendLog($"[ERROR] Undo failed: {ex.Message}", LogSeverity.Error);
-                TelemetryEngine.TryAppendCrashLog("UndoAllButton_Click", ex);
+                LogFile.TryAppendCrashLog("UndoAllButton_Click", ex);
                 MessageBox.Show(this, ErrorText(ex), "Undo Error", MessageBoxButton.OK, MessageBoxImage.Error);
             }
             finally
@@ -994,7 +994,7 @@ namespace NvidiaTelemetryReducer
             SetBusy(true, "Restarting NVIDIA services...");
             try
             {
-                await Task.Run(() => TelemetryEngine.RestartNvidiaServices(AppendLog));
+                await Task.Run(() => NvidiaServiceControl.RestartNvidiaServices(AppendLog));
                 RestartBannerBorder.Visibility = Visibility.Collapsed;
             }
             finally
@@ -1013,8 +1013,8 @@ namespace NvidiaTelemetryReducer
 
         private void RefreshTargetsView()
         {
-            string dispStatus = TelemetryEngine.GetServiceStatus("NVDisplay.ContainerLocalSystem");
-            string appStatus = TelemetryEngine.GetServiceStatus("NvContainerLocalSystem");
+            string dispStatus = NvidiaServiceControl.GetServiceStatus("NVDisplay.ContainerLocalSystem");
+            string appStatus = NvidiaServiceControl.GetServiceStatus("NvContainerLocalSystem");
 
             ServiceDisplayStatusText.Text = dispStatus;
             ServiceDisplayStatusText.Foreground = string.Equals(dispStatus, "Running", StringComparison.OrdinalIgnoreCase)
@@ -1027,7 +1027,7 @@ namespace NvidiaTelemetryReducer
                 : (Brush)FindResource("TextSecondary");
 
             AfterInstallListPanel.Children.Clear();
-            var afterRoots = TelemetryEngine.GetAfterInstallRoots();
+            var afterRoots = NvidiaPaths.GetAfterInstallRoots();
             if (afterRoots.Count == 0)
             {
                 AfterInstallListPanel.Children.Add(new TextBlock
@@ -1055,7 +1055,7 @@ namespace NvidiaTelemetryReducer
 
             PreInstallListPanel.Children.Clear();
             string prePath = PreInstallPathBox.Text.Trim().Trim('"');
-            var preDirs = TelemetryEngine.GetPreInstallDisplayDriverDirs(prePath);
+            var preDirs = NvidiaPaths.GetPreInstallDisplayDriverDirs(prePath);
             if (string.IsNullOrWhiteSpace(prePath))
             {
                 PreInstallListPanel.Children.Add(new TextBlock
@@ -1100,12 +1100,12 @@ namespace NvidiaTelemetryReducer
 
         private void GitHubButton_Click(object sender, RoutedEventArgs e)
         {
-            OpenUrl(TelemetryEngine.GitHubUrl);
+            OpenUrl(AppInfo.GitHubUrl);
         }
 
         private void Guru3DButton_Click(object sender, RoutedEventArgs e)
         {
-            OpenUrl(TelemetryEngine.Guru3DUrl);
+            OpenUrl(AppInfo.Guru3DUrl);
         }
 
         private void OpenBackupButton_Click(object sender, RoutedEventArgs e)
@@ -1117,7 +1117,7 @@ namespace NvidiaTelemetryReducer
 
         private void OpenAppDataButton_Click(object sender, RoutedEventArgs e)
         {
-            string dir = TelemetryEngine.GetAppDataDir();
+            string dir = DataPaths.DataRoot;
             Directory.CreateDirectory(dir);
             OpenPath(dir);
         }
@@ -1142,14 +1142,14 @@ namespace NvidiaTelemetryReducer
 
         private void OpenLogFileButton_Click(object sender, RoutedEventArgs e)
         {
-            string logPath = TelemetryEngine.GetDefaultLogFilePath();
+            string logPath = LogFile.GetDefaultLogFilePath();
             if (File.Exists(logPath))
             {
                 OpenPath(logPath);
             }
             else
             {
-                string dir = TelemetryEngine.GetAppDataDir();
+                string dir = DataPaths.DataRoot;
                 Directory.CreateDirectory(dir);
                 OpenPath(dir);
             }

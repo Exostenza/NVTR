@@ -13,15 +13,15 @@ public sealed class TaskListTests : IDisposable
     [Fact]
     public void Task_8_is_gone_and_the_rest_keep_their_ids()
     {
-        Assert.Equal(new[] { "1", "2", "3", "4", "5", "6", "7", "9", "10" }, TelemetryEngine.CreateDefaultTasks().Select(t => t.Id));
-        Assert.DoesNotContain("8", TelemetryEngine.GetDefaultTaskEnabledMap().Keys);
+        Assert.Equal(new[] { "1", "2", "3", "4", "5", "6", "7", "9", "10" }, TaskCatalog.CreateDefaultTasks().Select(t => t.Id));
+        Assert.DoesNotContain("8", TaskCatalog.GetDefaultTaskEnabledMap().Keys);
     }
 
     [Fact]
     public void Settings_saved_with_task_8_still_load()
     {
         var engine = new TelemetryEngine(_tmp.Combine("backups"), new LedgerStore(_tmp.Combine("changes.json")));
-        var saved = TelemetryEngine.GetDefaultTaskEnabledMap();
+        var saved = TaskCatalog.GetDefaultTaskEnabledMap();
         saved["8"] = true;
         saved["5"] = true;
 
