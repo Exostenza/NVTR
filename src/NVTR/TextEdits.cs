@@ -149,6 +149,11 @@ namespace NvidiaTelemetryReducer
         public static string TelemetryEndpoint(string txt) =>
             Regex.Replace(txt, @"prod\.otel\.kaizen\.nvidia\.com", "0.0.0.0", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
+        // NVIDIA App's own page has the endpoint too (collectorUrl). Lots of things are called config.json, so it goes
+        // by the folders as well. Not every version has a collectorUrl in there, so a missing one is no reason to warn.
+        public static bool IsAppWebConfig(string path) =>
+            path.EndsWith(@"\www\assets\config\config.json", StringComparison.OrdinalIgnoreCase);
+
         public static bool EndpointIsSet(string txt) => Regex.IsMatch(txt, @"\b0\.0\.0\.0\b");
     }
 }

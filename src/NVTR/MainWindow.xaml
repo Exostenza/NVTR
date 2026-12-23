@@ -296,7 +296,7 @@
                                     <TextBlock Text="•  #1 to #4: LogLevel 1-6 to 0 in NVIDIA .conf, .json and .nvi files and in Display.NvContainer\arguments.txt" FontSize="12" Foreground="{StaticResource TextSecondary}" Margin="0,2,0,2" TextWrapping="Wrap" />
                                     <TextBlock Text="•  #6: stops the _NvGSTPlugin, _NvTopps and _DisplayDriverRAS plugins from loading (the DLLs stay). NVIDIA App's Automatic Tuning then never finishes loading; if you use it, keep _NvTopps running from Tasks" FontSize="12" Foreground="{StaticResource TextSecondary}" Margin="0,2,0,2" TextWrapping="Wrap" />
                                     <TextBlock Text="•  #9: LogLevel 0 for NvcDispCorePlugin and Watchdog in the registry" FontSize="12" Foreground="{StaticResource TextSecondary}" Margin="0,2,0,2" TextWrapping="Wrap" />
-                                    <TextBlock Text="•  #10: points the telemetry endpoint in NvTelemetry.json to 0.0.0.0" FontSize="12" Foreground="{StaticResource TextSecondary}" Margin="0,2,0,2" TextWrapping="Wrap" />
+                                    <TextBlock Text="•  #10: points NVIDIA App's telemetry endpoint to 0.0.0.0" FontSize="12" Foreground="{StaticResource TextSecondary}" Margin="0,2,0,2" TextWrapping="Wrap" />
                                 </StackPanel>
 
                                 <WrapPanel VerticalAlignment="Center">
@@ -700,12 +700,12 @@
                                 <CheckBox x:Name="Task10Toggle" DockPanel.Dock="Right" Style="{StaticResource NvToggleSwitch}" Tag="10" IsChecked="True" Click="TaskToggle_Click" Margin="16,0,0,0" />
                                 <StackPanel>
                                     <StackPanel Orientation="Horizontal">
-                                        <TextBlock Text="#10  NvTelemetry.json Endpoint Override" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource TextPrimary}" />
+                                        <TextBlock Text="#10  Telemetry Endpoint Override" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource TextPrimary}" />
                                         <Border Background="{StaticResource AccentInfoBg}" CornerRadius="2" Padding="6,1" Margin="8,0,0,0" VerticalAlignment="Center">
                                             <TextBlock Text="PRE / POST" FontSize="9" FontWeight="Bold" Foreground="{StaticResource AccentInfo}" />
                                         </Border>
                                     </StackPanel>
-                                    <TextBlock Text="Replaces prod.otel.kaizen.nvidia.com with 0.0.0.0 in NvTelemetry.json. Leaves ops-gx.nvidia.com alone." FontSize="12" Foreground="{StaticResource TextSecondary}" Margin="0,3,0,0" TextWrapping="Wrap" />
+                                    <TextBlock Text="Replaces prod.otel.kaizen.nvidia.com with 0.0.0.0 in NvTelemetry.json and NVIDIA App's config.json. Leaves ops-gx.nvidia.com alone." FontSize="12" Foreground="{StaticResource TextSecondary}" Margin="0,3,0,0" TextWrapping="Wrap" />
                                 </StackPanel>
                             </DockPanel>
                         </Border>

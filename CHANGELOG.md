@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.9.1] - 2026-12-23
+
+### Changed
+
+- #10 now also blocks the telemetry address m_w_h added to the guide, in NVIDIA App's `config.json`. Run your tasks again to apply it.
+
 ## [0.9.0] - 2026-12-21
 
 ### Known issues
