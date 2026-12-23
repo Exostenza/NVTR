@@ -1,4 +1,4 @@
-# NVTR EXOSTENZA EDITION™ (v0.9.0) — User Guide & Features Overview
+# NVTR EXOSTENZA EDITION™ (v0.9.1) — User Guide & Features Overview
 
 NVTR cuts down the logging and telemetry of the NVIDIA driver and NVIDIA App.
 It keeps a backup of what it changes, so you can undo it. It follows
@@ -50,7 +50,7 @@ NVIDIA's log levels go from 0 to 6. At 0 it only logs the most serious errors.
 | **#6** Driver Telemetry Plugins | Stops `_NvGSTPlugin`, `_NvTopps` and `_DisplayDriverRAS` from loading | Installed | On |
 | **#7** INF Logging & Watchdog | Sets the log levels to 0 in the driver's `.inf` files | Installer | Off |
 | **#9** Registry LogLevel | Sets the log levels to 0 in the registry, without touching `.inf` files | Installed | On |
-| **#10** Telemetry Endpoint | Replaces `prod.otel.kaizen.nvidia.com` with `0.0.0.0` in `NvTelemetry.json`. From 0.9.1, also in NVIDIA App's `www\assets\config\config.json` | Installed, installer | On |
+| **#10** Telemetry Endpoint | Replaces `prod.otel.kaizen.nvidia.com` with `0.0.0.0` in `NvTelemetry.json` and NVIDIA App's `www\assets\config\config.json` | Installed, installer | On |
 
 Some details:
 
@@ -73,7 +73,7 @@ If you use Automatic Tuning:
 2. On the Tasks page, turn off "Stop _NvTopps too" in #6.
 3. Run the tasks from there.
 
-## 4. Service handling & TrustedInstaller (v0.9.0)
+## 4. Service handling & TrustedInstaller (v0.9.1)
 
 - **Services:** NVTR stops `NVDisplay.ContainerLocalSystem` and
   `NvContainerLocalSystem` before changing installed files, because they can keep
