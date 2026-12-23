@@ -10,7 +10,7 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Assets\nvtr.ico</ApplicationIcon>
     <AssemblyName>NvidiaTelemetryReducer</AssemblyName>
-    <!-- The only place the version is written. The app reads it from here. -->
+    <!-- The app reads the version from here. The README has it too, in two places. -->
     <Version>0.9.0</Version>
     <Product>NVTR Exostenza Edition™</Product>
     <Description>NVIDIA App &amp; Driver Telemetry Reducer</Description>

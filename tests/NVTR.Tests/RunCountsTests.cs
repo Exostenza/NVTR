@@ -100,6 +100,8 @@ public sealed class RunCountsTests : IDisposable
         Write("a.conf", "{ \"LogLevel\": 0 }");
         Write("b.conf", "{ }");
         Write("strings.json", "{ \"level\": \"debug\" }");
+        // Older NVIDIA App versions have this file without a collectorUrl.
+        Write(@"www\assets\config\config.json", "{ \"theme\": \"dark\" }");
         // All there is without NVIDIA App.
         Write("DisplayDriver.nvi", "<x/>");
         Write("PhysX.nvi", "<x/>");

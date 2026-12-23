@@ -91,8 +91,9 @@ Pre-Install .INF Patching (PRE-ONLY — RE-SIGN REQUIRED)
      NV_DISP.CAT before installing.
 
 Network Telemetry Endpoint (PRE/POST, Admin)
--  #10 NvTelemetry.json Endpoint Override (Default: ON)
-      Replaces prod.otel.kaizen.nvidia.com with 0.0.0.0 in NvTelemetry.json.
+-  #10 Telemetry Endpoint Override (Default: ON)
+      Replaces prod.otel.kaizen.nvidia.com with 0.0.0.0 in NvTelemetry.json and
+      NVIDIA App's www\assets\config\config.json.
       Does not alter ops-gx.nvidia.com. No re-signing required.
 
 ---------------------------------
@@ -130,7 +131,7 @@ Network Telemetry Endpoint (PRE/POST, Admin)
 6. REPORTING AN ISSUE
 
 Open "Activity Log" and click "Report Issue...". Enter an optional summary
-and repro steps, leave "Scrub Windows username from file paths" checked if
+and repro steps, keep "Hide my Windows username in file paths" checked if
 sharing publicly, and save the generated .txt report. Submit it on:
 - GitHub: https://github.com/NVTR-Dev/NVTR
 - Guru3D: https://forums.guru3d.com/threads/nvidia-telemetry-logging-reducer.462827/

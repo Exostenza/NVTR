@@ -535,7 +535,9 @@ namespace NvidiaTelemetryReducer
         }
 
         internal void RunTask10TelemetryEndpoint(List<string> roots, Action<string, LogSeverity> log) =>
-            EditFiles("URL", "NvTelemetry.json", NvidiaPaths.EnumerateFilesSafe(roots, "NvTelemetry.json"),
-                (txt, _) => TextEdits.TelemetryEndpoint(txt), (txt, _) => TextEdits.EndpointIsSet(txt), _ => true, log);
+            EditFiles("URL", "telemetry endpoint", NvidiaPaths.EnumerateFilesSafe(roots, "NvTelemetry.json")
+                    .Concat(NvidiaPaths.EnumerateFilesSafe(roots, "config.json").Where(TextEdits.IsAppWebConfig)),
+                (txt, _) => TextEdits.TelemetryEndpoint(txt), (txt, _) => TextEdits.EndpointIsSet(txt),
+                f => !TextEdits.IsAppWebConfig(f), log);
     }
 }
