@@ -66,6 +66,9 @@ public sealed class PreInstallRunTests : IDisposable
         { "7", @"Display.Driver\nv.inf", "  HKR, \"W\", LogFile,,\"x\"\r\nend\r\n", "  HKR, \"W\", LogFile,,\"x\"\r\n  HKR,\"W\",LogLevel,%REG_DWORD%,0x00000000\r\nend\r\n" },
         { "7", @"Display.Driver\nv.inf", "HKR,\"W\",LogFile,,\"x\"\r\nHKR,\"W\",LogLevel,%REG_DWORD%,0x00000000\r\n", "HKR,\"W\",LogFile,,\"x\"\r\nHKR,\"W\",LogLevel,%REG_DWORD%,0x00000000\r\n" },
         { "10", @"a\NvTelemetry.json", "{\"u\":\"https://PROD.otel.kaizen.nvidia.com/v1\",\"o\":\"ops-gx.nvidia.com\"}", "{\"u\":\"https://0.0.0.0/v1\",\"o\":\"ops-gx.nvidia.com\"}" },
+        { "10", @"NVIDIA App\www\assets\config\config.json", "{\"collectorUrl\":\"https://prod.otel.kaizen.nvidia.com/traces/otlp/v0.9\"}", "{\"collectorUrl\":\"https://0.0.0.0/traces/otlp/v0.9\"}" },
+        // Any other config.json isn't ours to touch.
+        { "10", @"a\config.json", "{\"u\":\"prod.otel.kaizen.nvidia.com\"}", "{\"u\":\"prod.otel.kaizen.nvidia.com\"}" },
         { "10", @"a\other.json", "{\"u\":\"prod.otel.kaizen.nvidia.com\"}", "{\"u\":\"prod.otel.kaizen.nvidia.com\"}" }
     };
 
@@ -117,7 +120,7 @@ public sealed class PreInstallRunTests : IDisposable
             "Warning: Summary: 1 .INF file(s) updated, 0 already set, 0 failed. NOTE: NV_DISP.CAT must be re-signed for signed driver loading.",
             "Warning: [SKIP] Task 9 applies post-install only.",
             @"Success: [URL] Updated: <tmp>\extracted\NvTelemetry.json",
-            "Info: Summary: 1 NvTelemetry.json file(s) updated, 0 already set, 0 failed.",
+            "Info: Summary: 1 telemetry endpoint file(s) updated, 0 already set, 0 failed.",
             $@"Header: Completed: 6 changed, 0 already set, 0 failed. Tasks run: 6, skipped: 3. Backups: <tmp>\data\backups\{engine.SessionId}"
         }, _log.Skip(2).Where(l => !l.StartsWith("Header: --- Running #", StringComparison.Ordinal)));
 
