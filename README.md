@@ -107,7 +107,14 @@ are copied here the first time you open NVTR.
 
 For security problems, see [SECURITY.md](SECURITY.md).
 
-## 7. Attribution & disclaimer
+## 7. Support NVTR
+
+Like our work? You can [buy us a coffee](https://github.com/sponsors/Exostenza)
+through GitHub Sponsors.
+
+NVTR is free and always will be. Donations are split between Exostenza and Brian.
+
+## 8. Attribution & disclaimer
 
 Developed by Exostenza and Brian (indep-arg) | Technical information: m_w_h
 
